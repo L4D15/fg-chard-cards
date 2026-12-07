@@ -71,9 +71,11 @@ if [ "$problems" -gt 0 ]; then
 fi
 
 # Runtime files only: the manifest, plus every directory it reaches through
-# <includefile> and <script>. Design/, Docs/ and the markdown are repo
-# documentation and never loaded by the ruleset.
-runtime=(extension.xml common desktop graphics scripts)
+# <includefile> and <script>, and LICENSE (the MIT notice travels with every
+# copy; the fonts' own licences sit next to them in graphics/fonts/).
+# Design/, Docs/ and the markdown are repo documentation and never loaded by
+# the ruleset.
+runtime=(extension.xml LICENSE common desktop graphics scripts)
 
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
