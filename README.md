@@ -4,7 +4,7 @@ A Fantasy Grounds Unity extension that replaces the chat log with a card-style
 message display — rolls, spells, speech and system messages each rendered as
 their own card, in the spirit of modern VTT chat streams.
 
-> **Version 1.0.1.** Tested in 5E, Daggerheart and Mothership campaigns.
+> **Version 1.0.2.** Tested in 5E, Daggerheart and Mothership campaigns.
 
 ## What you get
 
