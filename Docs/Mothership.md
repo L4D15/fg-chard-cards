@@ -124,7 +124,7 @@ character's owner (like the wound button; nobody else)
 **Roll Death Save** (`mothership_deathsave`) on a row of its own, under the
 wound's (the applied card's `sActions` lists rows separated by `;`, the
 parts of a row joined by `+`, up to three rows of two parts, the first
-sharing the chips' row; the marker is added for a death save too, so the
+sharing the chips' row unless it starts with `!`; the marker is added for a death save too, so the
 card has its id). In Mothership 1e the Warden rolls it in secret and
 reveals it when someone checks the character's vitals, so the roll is a
 secret throw (`rRoll.bSecret`: players see no dice) made on the GM's
@@ -174,7 +174,10 @@ CT's Arm and DR), which nothing touches, so the hit is announced and
 nothing changes. The applied card therefore offers the GM an **Apply Broken
 Armor** button (`registerCardAction`, shown only on the host, for an NPC in
 the CT that still has Arm or DR and no broken-armour effect yet; flush
-right on a row of its own). Once pressed, or on any later card whose
+right on a row of its own, after the wound and death save rows: its spec
+is `"!mothership_brokenarmor"`, and the leading `!` keeps a row off the
+chips' row in `chatcard_applied`, where its label would overlap the
+three armour chips). Once pressed, or on any later card whose
 target already has the effect, it gives way to a plain "Broken Armor
 applied" note. Pressing
 it adds the effect "Broken Armor" ("Armadura rota" alongside Mothership en

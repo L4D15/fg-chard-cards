@@ -45,7 +45,8 @@ end
 -- (here or, by the card's sCardId, from whoever pressed it elsewhere), or
 -- the action's own done label. Parts with nothing to show for this client
 -- drop out, and so do empty rows. Up to three rows of two parts; the
--- first row shares the chips' row.
+-- first row shares the chips' row, unless it starts with "!" (a row of
+-- its own: its buttons are too wide to sit beside the chips).
 local _tActionState = {};
 local _tSlotSpecs = {};
 local MAX_ROWS = 3;
@@ -55,6 +56,10 @@ local function getActionRows()
 	local sList = (_tData and (_tData.sActions or _tData.sAction)) or "";
 	for sRow in sList:gmatch("[^;]+") do
 		local tRow = {};
+		if sRow:sub(1, 1) == "!" then
+			tRow.bOwnRow = true;
+			sRow = sRow:sub(2);
+		end
 		for sSpec in sRow:gmatch("[^+]+") do
 			table.insert(tRow, sSpec);
 		end
@@ -90,6 +95,11 @@ local function getActionState(sSpec)
 	return nil;
 end
 
+local _nChips = 0;
+function hasChips()
+	return _nChips > 0;
+end
+
 -- Draws the shown rows; returns each physical row's height (0: empty).
 local function renderActions()
 	local tShownRows = {};
@@ -102,6 +112,10 @@ local function renderActions()
 			end
 		end
 		if #tShown > 0 then
+			-- Kept off the chips' row: an empty first row under them.
+			if tRow.bOwnRow and (#tShownRows == 0) and hasChips() then
+				table.insert(tShownRows, {});
+			end
 			table.insert(tShownRows, tShown);
 		end
 	end
@@ -221,6 +235,7 @@ local CHIP_HEIGHT = 14;
 function setTags(sTags)
 	_tChipControls = _tChipControls or { chip1, chip2, chip3, chip4 };
 	local tTags = ChatCardsManager.decodeTags(sTags);
+	_nChips = #tTags;
 	for i, cChip in ipairs(_tChipControls) do
 		local tTag = tTags[i];
 		if tTag then
