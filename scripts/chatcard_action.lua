@@ -403,7 +403,9 @@ function buildDragRoll(t)
 		return nil;
 	end
 	local aDice = {};
-	for sEntry in string.gmatch(t.sDice or "", "[^;]+") do
+	-- sRollDice: the roll's own dice, when the card's row also shows dice
+	-- the ruleset took out of it (Mothership's discarded advantage dice).
+	for sEntry in string.gmatch(t.sRollDice or t.sDice or "", "[^;]+") do
 		local sType, sResult, sDropped = sEntry:match("^([^:]+):(%-?%d+):?(x?)$");
 		if sType then
 			table.insert(aDice, {

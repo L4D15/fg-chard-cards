@@ -36,15 +36,14 @@ for the scrollbar) instead of CoreRPG's 28/28/32 and 20.
 | `/mother N label` | Roll card | Title from the label ("Roll" without one) |
 | Panic check | Roll card | Title "Panic Check", "Roll over stress 6", outcome Panic! / Passed, the panic table's effect as result lines |
 | Damage roll (sheet or `/motherdmg`) | Roll card | Title "Damage", label line, Wounds / Anti-Armor / Bleed / Crit / xN tags. The result drags onto a token or CT entry to apply it, like a damage entry in native chat |
-| Tray dice | Generic roll card | Plus Advantage/Disadvantage and Dropped tags. The total drags off: onto a number field (a stat, a save, Health…) it becomes the field's value; onto a token or CT entry it is applied as plain damage (`ActionDamage.notifyApplyDamage` with `[DAMAGE]`, no source), so armour and wounds apply and the applied card follows |
+| Tray dice | Generic roll card | Plus Advantage/Disadvantage tags. The total drags off: onto a number field (a stat, a save, Health…) it becomes the field's value; onto a token or CT entry it is applied as plain damage (`ActionDamage.notifyApplyDamage` with `[DAMAGE]`, no source), so armour and wounds apply and the applied card follows |
 | Damage / healing applied | Applied card (`chatcard_applied`) | "**Ripley** takes **7 damage** out of 16." — what got through the armour against what was rolled ("no damage" when it all stopped; the "out of" only when something did), target linked to their sheet. Wound damage counts the wounds actually marked ("**1 wound** out of 3" when DR or the last wound box stopped the rest); healing reads "recovers **5 health**". Chips: wounds marked ("+1 Wound", red, first), "Armor reduced 2" and "Armor blocked 7" green, "Armor destroyed" red. Other notes on lines under the sentence: the wound table's result, roll on the wound table, death save, status. The players' short copy (no amount) reads "Ripley takes damage" |
 
 Tags read from the result messages: `+N Stress` and `+N Min Stress` (red),
 `-N Stress` (green), `Max Stress` (red, with the "convert to stat/save
-loss" instruction as a result line when the ruleset gives one), `Panic
-Check` (red: a critical failure triggered one, which gets its own card),
-`-1 Max Wounds`, `New Condition`, Advantage / Disadvantage / Safe, `Dropped
-N`, and the desktop modifier buttons (`+5`, `-10`). Unknown short tokens
+loss" instruction as a result line when the ruleset gives one), `Panic!`
+(red: a critical failure triggered a panic check, which gets its own card),
+`-1 Max Wounds`, `New Condition`, Advantage / Disadvantage / Safe, and the desktop modifier buttons (`+5`, `-10`). Unknown short tokens
 are shown as neutral tags rather than lost.
 
 ## How it is wired
@@ -76,6 +75,13 @@ Ruleset facts the parser relies on:
   exactly as from native chat. The drop re-runs the mod handler, which
   would double an advantage roll's (already kept) dice, so the dragged desc
   loses its `[ADV]`/`[DIS]` tags.
+- Advantage/disadvantage doubles the dice; `ActionsManager2.decodeAdvantage`
+  then *removes* the losing set from `aDice` and notes only its total
+  (`[DROPPED N]`). The adapter wraps it (`onDecodeAdvantage`) to keep the
+  whole throw, in roll order, as `rRoll.sChatCardsDice` with the removed
+  dice marked dropped; the card's dice row shows it (`tExtra.sDice`), the
+  discarded dice dimmed as on 5E, so `[DROPPED N]` gets no tag. The drag roll still carries only the
+  kept dice (`sRollDice`).
 
 **Wound rolls from the applied card.** With the ruleset's automatic wound
 rolls (HRWND) off, its default, a PC that takes a wound gets `[ROLL WOUND]`

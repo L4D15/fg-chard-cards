@@ -857,7 +857,10 @@ function sendRollCard(rSource, rRoll, tExtra)
 		sSub = rRoll.sUser or (Session.IsHost and "Gamemaster" or User.getUsername()),
 		sTitle = sTitle,
 		sFormula = buildDiceFormula(rRoll.aDice, rRoll.nMod or 0),
-		sDice = encodeDiceResults(rRoll.aDice),
+		-- The adapter's dice row when the ruleset took dice out of the
+		-- roll (Mothership drops the discarded advantage dice outright):
+		-- the card still shows them, dimmed.
+		sDice = tExtra.sDice or encodeDiceResults(rRoll.aDice),
 		sLine1 = sLine1,
 		sLine2 = tExtra.sLine2 or "",
 		sMods = sMods,
@@ -884,6 +887,10 @@ function sendRollCard(rSource, rRoll, tExtra)
 		tFields.sRollType = tExtra.sRollType;
 		tFields.sRollDesc = tExtra.sRollDesc or "";
 		tFields.sRollMod = tostring(tExtra.nRollMod or 0);
+		-- The dice the roll kept, when the card shows more than those.
+		if tExtra.sDice then
+			tFields.sRollDice = encodeDiceResults(rRoll.aDice);
+		end
 	elseif (rRoll.sType or "") == "dice" then
 		-- Untyped dice (the desktop tray): the total drags off as a plain
 		-- number, which any number field takes as its value and a
