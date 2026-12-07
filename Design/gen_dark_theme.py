@@ -28,6 +28,7 @@ RECOLOR = [
     "graphics/frames/cc_effect_card.png",
     "graphics/frames/cc_speak_area.png",
     "graphics/frames/cc_tag_neutral.png",
+    "graphics/frames/cc_card_button.png",
     "graphics/icons/cc_portrait_cover.png",
 ]
 

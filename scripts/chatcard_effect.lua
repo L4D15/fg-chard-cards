@@ -5,6 +5,11 @@
 -- control (see ChatCardsManager.setRichText).
 --
 
+-- The sentence's words in the table's language (ChatCardsManager.text).
+local function T(s)
+	return ChatCardsManager.text(s);
+end
+
 -- Themed fonts, resolved at the top of every getSentenceSegments (the card
 -- theme can change between renders).
 local FONT_TEXT, FONT_BOLD;
@@ -131,40 +136,40 @@ function getSentenceSegments()
 	if sStatus ~= "" then
 		if _tData.bStatusFirst then
 			local tSegments = {
-				{ sText = "Effect", sFont = FONT_TEXT },
+				{ sText = T("Effect"), sFont = FONT_TEXT },
 				{ sText = sName, sFont = FONT_BOLD },
 			};
 			if sTarget ~= "" then
-				table.insert(tSegments, { sText = sStatus .. " on", sFont = FONT_TEXT });
+				table.insert(tSegments, { sText = T(sStatus) .. " " .. T("on"), sFont = FONT_TEXT });
 				table.insert(tSegments, actorSegment(sTarget, "."));
 			else
-				table.insert(tSegments, { sText = sStatus .. ".", sFont = FONT_TEXT });
+				table.insert(tSegments, { sText = T(sStatus) .. ".", sFont = FONT_TEXT });
 			end
 			return tSegments;
 		end
 		local tSegments = {
-			{ sText = "The effect", sFont = FONT_TEXT },
+			{ sText = T("The effect"), sFont = FONT_TEXT },
 			{ sText = sName, sFont = FONT_BOLD },
 		};
 		if sTarget ~= "" then
-			table.insert(tSegments, { sText = "on", sFont = FONT_TEXT });
+			table.insert(tSegments, { sText = T("on"), sFont = FONT_TEXT });
 			table.insert(tSegments, actorSegment(sTarget));
 		end
-		table.insert(tSegments, { sText = sStatus .. ".", sFont = FONT_TEXT });
+		table.insert(tSegments, { sText = T(sStatus) .. ".", sFont = FONT_TEXT });
 		return tSegments;
 	end
 	if (sSource ~= "") and (sSource ~= sTarget) then
 		return {
 			actorSegment(sSource),
-			{ sText = "applies the effect", sFont = FONT_TEXT },
+			{ sText = T("applies the effect"), sFont = FONT_TEXT },
 			{ sText = sName, sFont = FONT_BOLD },
-			{ sText = "to", sFont = FONT_TEXT },
+			{ sText = T("to"), sFont = FONT_TEXT },
 			actorSegment(sTarget, "."),
 		};
 	end
 	return {
 		actorSegment(sTarget),
-		{ sText = "gains the effect", sFont = FONT_TEXT },
+		{ sText = T("gains the effect"), sFont = FONT_TEXT },
 		{ sText = sName .. ".", sFont = FONT_BOLD },
 	};
 end

@@ -183,6 +183,8 @@ def build_images():
         "graphics/frames/cc_effect_card.png": phosphor_frame(EFFECT_FILL, AMBER_BORDER, AMBER),
         "graphics/frames/cc_speak_area.png": speech_bubble(),
         "graphics/frames/cc_tag_neutral.png": masked("graphics/frames/cc_tag_neutral.png", TAG_NEUTRAL, BORDER),
+        # Square-cornered tile, outlined in full phosphor: a button, not a pill.
+        "graphics/frames/cc_card_button.png": masked("graphics/frames/cc_card_button.png", TAG_NEUTRAL, PHOSPHOR),
         "graphics/frames/cc_tag_positive.png": masked("graphics/frames/cc_tag_positive.png", TAG_POSITIVE),
         "graphics/frames/cc_tag_negative.png": masked("graphics/frames/cc_tag_negative.png", TAG_NEGATIVE),
         # Opaque in the card's fill outside the avatar's rounded window.

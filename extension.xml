@@ -34,5 +34,6 @@
 		<script name="ChatCardsCore" file="scripts/chatcards_core.lua" />
 		<script name="ChatCards5E" file="scripts/chatcards_5e.lua" />
 		<script name="ChatCardsDH" file="scripts/chatcards_dh.lua" />
+		<script name="ChatCardsMothership" file="scripts/chatcards_mothership.lua" />
 	</base>
 </root>
