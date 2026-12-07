@@ -1009,7 +1009,9 @@ local _tRedundantApplies = {
 -- Applies that report a change to an actor instead: what a card shows is the
 -- roll, while these carry the amount that actually landed after resistances,
 -- caps and the like, so they become a banner in plain words. Adapters add
--- their system's labels (registerApplyBanners).
+-- their system's labels (registerApplyBanners); a phrase may carry
+-- fFormat(sText, sTarget, nValue) returning the whole sentence, or nil for
+-- the plain one.
 local _tApplyBanners = {
 	Damage = { sVerb = "takes", sUnit = "damage" },
 	Heal = { sVerb = "recovers", sUnit = "hit points" },
@@ -1483,6 +1485,17 @@ function addApplyBanner(sText, tPhrase)
 		return;
 	end
 	local nValue = tonumber(sText:match("%[(%-?%d+)%]"));
+	-- An adapter may word the banner itself (Daggerheart: damage becomes
+	-- HP marked by threshold); nil falls back to the plain phrase.
+	if type(tPhrase.fFormat) == "function" then
+		local bOK, vResult = pcall(tPhrase.fFormat, sText, sTarget, nValue);
+		if bOK and ((vResult or "") ~= "") then
+			addSystemCard(vResult);
+			return;
+		elseif not bOK then
+			Debug.console("ChatCardsManager apply banner formatter: ", vResult);
+		end
+	end
 	if nValue then
 		addSystemCard(string.format("%s %s %d %s", sTarget, tPhrase.sVerb, nValue, tPhrase.sUnit));
 	else
