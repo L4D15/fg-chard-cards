@@ -18,11 +18,18 @@
 
 	<base>
 		<includefile source="graphics/graphics_chatcards.xml" />
+		<!-- Card themes: one file per theme, picked by the GM in Options
+		     (scripts/manager_chatcards_theme.lua). -->
+		<includefile source="graphics/themes/parchment/theme.xml" />
+		<includefile source="graphics/themes/dark/theme.xml" />
+		<includefile source="graphics/themes/terminal/theme.xml" />
+		<includefile source="common/strings_chatcards.xml" />
 		<includefile source="common/template_chatcards.xml" />
 		<includefile source="common/windowclass_chatcards.xml" />
 		<includefile source="common/sheet_chatcards_dh.xml" />
 		<includefile source="desktop/desktop_chatcards.xml" />
 
+		<script name="ChatCardsTheme" file="scripts/manager_chatcards_theme.lua" />
 		<script name="ChatCardsManager" file="scripts/manager_chatcards.lua" />
 		<script name="ChatCardsCore" file="scripts/chatcards_core.lua" />
 		<script name="ChatCards5E" file="scripts/chatcards_5e.lua" />

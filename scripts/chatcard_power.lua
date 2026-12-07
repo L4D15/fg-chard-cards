@@ -5,16 +5,12 @@
 -- folds at the bottom.
 --
 
-local FONT_TEXT = "cc_body";
 -- The description sets its own, tighter leading (the body font is 14px).
 local DESC_LINE_HEIGHT = 16;
 -- The description control's left/right anchors (width derivation, see
 -- chatcard_effect.lua for why the fallbacks exist).
 local INSET = 17;
 local FALLBACK_WIDTH = 300;
--- setControlLink's restore colour for the power-name title: must match
--- cc_headertitle in graphics_chatcards.xml.
-local TITLE_COLOR = "FF79756C";
 
 -- Action-row geometry: button on the left, the row's description next to
 -- it, the results inline after it behind a middot (bold, tinted by outcome,
@@ -59,7 +55,8 @@ function setData(t)
 		sPowerClass = ChatCardsCore.getPowerRecordClass();
 	end
 	if (sPowerNode ~= "") and (sPowerClass ~= "") and DB.findNode(sPowerNode) then
-		ChatCardsManager.setControlLink(title, sPowerClass, sPowerNode, TITLE_COLOR);
+		-- Restores to the theme colour of cc_headertitle, the title's font.
+		ChatCardsManager.setControlLink(title, sPowerClass, sPowerNode, "headertitle");
 	end
 	ChatCardsManager.setCardPortrait(porticon, tokenview, portraitframe, t);
 
@@ -70,6 +67,17 @@ function setData(t)
 	updateDescription();
 
 	buildActionRows(t.sPowerNode or "");
+end
+
+-- Card theme changed (ChatCardsManager.reapplyTheme; the header controls'
+-- fonts were already swapped by ChatCardsTheme.applyWindow): redraw the
+-- widget-built parts, and put the fold toggle back in its font's colour,
+-- which a hover tint may have overridden.
+function applyTheme()
+	desctoggle.setColor(ChatCardsTheme.color("headertitle"));
+	renderActionRows();
+	_nRenderedWidth = nil;
+	renderSentence();
 end
 
 -- ===== Foldable description =====
@@ -109,7 +117,7 @@ function renderDescription()
 	-- 4px top pad: breathing room under the toggle line, rendered into the
 	-- control so the folded state stays exactly 0.
 	local nHeight = ChatCardsManager.setRichText(desc,
-		{ { sText = _sDesc, sFont = FONT_TEXT } }, getSentenceWidth(), DESC_LINE_HEIGHT, 4);
+		{ { sText = _sDesc, sFont = ChatCardsTheme.font("cc_body") } }, getSentenceWidth(), DESC_LINE_HEIGHT, 4);
 	desc.setAnchoredHeight(nHeight);
 end
 
@@ -189,10 +197,13 @@ function renderActionRows()
 		return;
 	end
 
-	_tResultColors = _tResultColors or {
-		positive = ChatCardsManager.COLOR_POSITIVE,
-		negative = ChatCardsManager.COLOR_NEGATIVE,
+	-- Rebuilt per render: the card theme may have changed since the last.
+	_tResultColors = {
+		positive = ChatCardsTheme.color("positive"),
+		negative = ChatCardsTheme.color("negative"),
 	};
+	local sFontText = ChatCardsTheme.font("cc_body");
+	local sFontBold = ChatCardsTheme.font("cc_bodybold");
 
 	local nWidth = getRowsWidth();
 	local nWidgets = 0;
@@ -227,7 +238,7 @@ function renderActionRows()
 		for i, tEntry in ipairs(tEntries) do
 			if i > 1 then
 				local wSep = actionbar.addTextWidget({
-					name = nextName(), font = "cc_body",
+					name = nextName(), font = sFontText,
 					text = " \194\183 ", position = "topleft", x = 0, y = yMid,
 				});
 				addPiece(wSep, wSep and (wSep.getSize() or 0) or 0);
@@ -235,7 +246,7 @@ function renderActionRows()
 			local sText = tEntry.sText or "";
 			if sText ~= "" then
 				local wEntry = actionbar.addTextWidget({
-					name = nextName(), font = "cc_bodybold",
+					name = nextName(), font = sFontBold,
 					text = sText, position = "topleft", x = 0, y = yMid,
 				});
 				if wEntry and _tResultColors[tEntry.sStyle or ""] then
@@ -262,7 +273,7 @@ function renderActionRows()
 		local nLeadSepW = 0;
 		if #tPieces > 0 then
 			wLeadSep = actionbar.addTextWidget({
-				name = nextName(), font = "cc_body",
+				name = nextName(), font = sFontText,
 				text = " \194\183 ", position = "topleft", x = 0, y = yMid,
 			});
 			nLeadSepW = wLeadSep and (wLeadSep.getSize() or 0) or 0;
@@ -273,7 +284,7 @@ function renderActionRows()
 		local nTextRoom = nWidth - ROW_TEXT_X - nLeadSepW - nResultsW;
 		local nX = ROW_TEXT_X;
 		local wLabel = actionbar.addTextWidget({
-			name = nextName(), font = "cc_bodybold",
+			name = nextName(), font = sFontBold,
 			text = tRow.sLabel, position = "topleft", x = 0, y = yMid,
 		});
 		if wLabel then
@@ -283,7 +294,7 @@ function renderActionRows()
 		end
 		if (tRow.sDetail ~= "") and ((ROW_TEXT_X + nTextRoom - nX) > 12) then
 			local wDetail = actionbar.addTextWidget({
-				name = nextName(), font = "cc_body",
+				name = nextName(), font = sFontText,
 				text = tRow.sDetail, position = "topleft", x = 0, y = yMid,
 			});
 			if wDetail then

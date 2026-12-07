@@ -266,9 +266,7 @@
 				<center />
 				<readonly />
 				<script>
-					local HOVER_COLOR = "FF3B2A12";
-					-- Matches cc_foldtoggle in graphics_chatcards.xml.
-					local NORMAL_COLOR = "FF79756C";
+					-- Theme colours: "headertitle" is cc_foldtoggle's own.
 					function onClickDown()
 						if window.hasDescription() then
 							return true;
@@ -285,7 +283,7 @@
 							return;
 						end
 						setHoverCursor(bOver and "hand" or "arrow");
-						setColor(bOver and HOVER_COLOR or NORMAL_COLOR);
+						setColor(ChatCardsTheme.color(bOver and "fold_hover" or "headertitle"));
 					end
 				</script>
 			</stringcontrol>
@@ -399,8 +397,8 @@
 				link.setValue(sClass, sRecord);
 				name.setValue(t.sName or "");
 				if (sClass ~= "") and (sRecord ~= "") then
-					-- Restore colour must match the control's font (cc_body).
-					ChatCardsManager.setControlLink(name, sClass, sRecord, "FF1A1A1A");
+					-- Restores to the theme colour of the control's font (cc_body).
+					ChatCardsManager.setControlLink(name, sClass, sRecord, "body");
 				end
 			end
 		</script>

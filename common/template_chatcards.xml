@@ -10,15 +10,22 @@
 				-- Pill styles, named for what they mean rather than their
 				-- colour, so a ruleset asks for "positive" and the art decides
 				-- how that looks. The label uses one font throughout and takes
-				-- its colour from the style, since the neutral art is light
-				-- while the other two are dark.
+				-- its colour from the style (the card theme's chip_* colours),
+				-- since a pill's art may be light or dark. Frame, font and
+				-- colour resolve through the card theme on every call, so the
+				-- card's applyTheme re-themes a chip by setting it again.
 				local _tStyles = {
-					negative = { sFrame = "cc_tag_negative", sColor = "FFFFFFFF" },
-					positive = { sFrame = "cc_tag_positive", sColor = "FFFFFFFF" },
-					neutral = { sFrame = "cc_tag_neutral", sColor = "FF1A1A1A" },
+					negative = { sFrame = "cc_tag_negative", sColor = "chip_negative" },
+					positive = { sFrame = "cc_tag_positive", sColor = "chip_positive" },
+					neutral = { sFrame = "cc_tag_neutral", sColor = "chip_neutral" },
 				};
-				local _wLabel = nil;
+				local LABEL_WIDGET = "cclabel";
 				function setText(sText, sStyle)
+					-- Recreated each time: the theme's font may have changed.
+					local wOld = findWidget(LABEL_WIDGET);
+					if wOld then
+						wOld.destroy();
+					end
 					if (sText or "") == "" then
 						setVisible(false);
 						-- collapse so empty chip rows don't inflate the card
@@ -27,14 +34,16 @@
 						return;
 					end
 					local tStyle = _tStyles[sStyle or ""] or _tStyles["neutral"];
-					setFrame(tStyle.sFrame);
-					if not _wLabel then
-						_wLabel = addTextWidget({ font = "cc_chip", text = sText, position = "center" });
-					else
-						_wLabel.setText(sText);
+					setFrame(ChatCardsTheme.frame(tStyle.sFrame));
+					local wLabel = addTextWidget({
+						name = LABEL_WIDGET, font = ChatCardsTheme.font("cc_chip"),
+						text = sText, position = "center",
+					});
+					local nTextWidth = nil;
+					if wLabel then
+						wLabel.setColor(ChatCardsTheme.color(tStyle.sColor));
+						nTextWidth = wLabel.getSize();
 					end
-					_wLabel.setColor(tStyle.sColor);
-					local nTextWidth = _wLabel.getSize();
 					setAnchoredWidth((nTextWidth or 24) + 12);
 					setAnchoredHeight(14);
 					setVisible(true);

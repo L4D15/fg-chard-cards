@@ -38,6 +38,38 @@ slug=$(echo "$name" | tr ' ' '-')
 # name keeps releases/latest/download/<slug>.ext a stable permalink.
 ext="$repo/dist/$slug.ext"
 
+# Card themes (scripts/manager_chatcards_theme.lua): every theme must define
+# each themed name of the default one under its own suffix, be loaded by
+# extension.xml, have its option label and its colour table — a missing
+# piece only shows in FG as a frameless card or unstyled text.
+default_theme=parchment
+theme_names() { grep -oE "<(framedef|font|icon) name=\"[^\"]+\"" "$1"; }
+problems=0
+for dir in "$repo"/graphics/themes/*/; do
+  id=$(basename "$dir")
+  xml="graphics/themes/$id/theme.xml"
+  complain() { echo "Theme '$id': $*" >&2; problems=$((problems + 1)); }
+  [ -f "$repo/$xml" ] || { complain "missing $xml"; continue; }
+  grep -q "source=\"$xml\"" "$repo/extension.xml" || complain "extension.xml does not include $xml"
+  grep -q "name=\"option_val_cctheme_$id\"" "$repo/common/strings_chatcards.xml" \
+    || complain "no option_val_cctheme_$id string in common/strings_chatcards.xml"
+  grep -qE "^[[:space:]]$id = \{" "$repo/scripts/manager_chatcards_theme.lua" \
+    || complain "no colour table in scripts/manager_chatcards_theme.lua"
+  [ "$id" = "$default_theme" ] && continue
+  missing=$(comm -23 \
+    <(theme_names "$repo/graphics/themes/$default_theme/theme.xml" | sed -E "s/\"$/__$id\"/" | LC_ALL=C sort) \
+    <(theme_names "$repo/$xml" | LC_ALL=C sort))
+  [ -z "$missing" ] || complain "missing $(echo "$missing" | sed -E 's/.*name="([^"]+)"/\1/' | tr '\n' ' ')"
+  # Every bitmap the theme points at must exist.
+  for f in $(grep -oE 'file="graphics/[^"]+"' "$repo/$xml" | sed -E 's/file="(.*)"/\1/'); do
+    [ -f "$repo/$f" ] || complain "missing file $f"
+  done
+done
+if [ "$problems" -gt 0 ]; then
+  echo "Theme check failed ($problems problem(s))." >&2
+  exit 1
+fi
+
 # Runtime files only: the manifest, plus every directory it reaches through
 # <includefile> and <script>. Design/, Docs/ and the markdown are repo
 # documentation and never loaded by the ruleset.

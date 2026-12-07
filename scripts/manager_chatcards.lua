@@ -9,12 +9,6 @@ OOB_MSGTYPE_CHATCARD = "chatcards_card";
 OOB_MSGTYPE_CARDRESULT = "chatcards_result";
 OOB_MSGTYPE_CARDUPDATE = "chatcards_update";
 
--- Card accent palette, in FG's AARRGGBB form. The advantage/disadvantage die
--- tints use these, and the positive/negative tag pill art is drawn in the same
--- two colours — keep them in step if either changes.
-COLOR_POSITIVE = "FF55A000";
-COLOR_NEGATIVE = "FFB22E2E";
-
 local MAX_CARDS = 150;
 local _cList = nil;
 local _tPending = {};
@@ -236,6 +230,8 @@ function addCard(sClass, tData)
 	if not w then
 		return;
 	end
+	-- Theme before data: setData draws its widgets in the current theme.
+	ChatCardsTheme.applyWindow(w);
 	w.setData(tData);
 	-- Cards carrying an id stay addressable for later result updates
 	-- (applyActionResult) or in-place re-points (updateCard). The card MUST
@@ -250,6 +246,24 @@ function addCard(sClass, tData)
 	end
 	_cList.scrollToWindow(w, nil, true);
 	return w;
+end
+
+-- The GM switched the card theme (the option callback fires on every
+-- client): re-skin the cards already in the list. applyWindow covers what the
+-- windowclass XML sets; each card's applyTheme redraws its own widgets.
+-- Control-link colours are restored last, since a hover tint set with
+-- setColor may outlive the font change.
+function reapplyTheme()
+	if not _cList then
+		return;
+	end
+	for _, w in ipairs(_cList.getWindows()) do
+		ChatCardsTheme.applyWindow(w);
+		if w.applyTheme then
+			w.applyTheme();
+		end
+	end
+	refreshControlLinkColors();
 end
 
 function addSystemCard(sText)
@@ -1231,7 +1245,9 @@ end
 -- An sColor (AARRGGBB) tints the segment's words over the font's colour —
 -- for values styled like the roll cards' modifiers, and for linked
 -- segments on non-default backgrounds: the link hover restores a
--- segment to its sColor when it has one (RICH_TEXT_COLOR otherwise).
+-- segment to its sColor when it has one (the theme's "body" otherwise).
+-- sFont is drawn as given: callers resolve themed fonts through
+-- ChatCardsTheme.font (the hope/fear cards use fixed, unthemed ones).
 --
 -- The words do NOT reflow by themselves, so the caller has to render again
 -- when its width changes (see chatcard_effect.lua's onLayoutSizeChanged).
@@ -1250,12 +1266,9 @@ local RICH_WIDGET_NAME = "richword";
 -- state MUST release it from onClose via releaseControlState, or closed
 -- cards (the card cap, /clear) accumulate entries.
 
--- Hover tint: the theme gold of cc_subtitle / cc_powertype.
-local LINK_HOVER_COLOR = "FF8A7340";
--- What linked rich-text words return to when the pointer leaves: a widget's
--- setColor cannot be reset to "whatever the font had", so this must match
--- cc_body / cc_bodybold in graphics_chatcards.xml.
-local RICH_TEXT_COLOR = "FF1A1A1A";
+-- Colours come from the card theme (ChatCardsTheme.color): the hover tint is
+-- "link_hover", and linked rich-text words return to "body" when the pointer
+-- leaves — a widget's setColor cannot be reset to "whatever the font had".
 
 local _tRichState = {};
 local _tControlLinks = {};
@@ -1267,18 +1280,22 @@ function releaseControlState(...)
 	end
 end
 
--- Widgets are named consecutively so a re-render can drop the previous pass
--- (there is no "destroy every widget" call).
-function clearRichText(cControl)
+-- Widgets are named consecutively (sPrefix .. 1, 2, ...) so a re-render can
+-- drop the previous pass (there is no "destroy every widget" call).
+function clearNamedWidgets(cControl, sPrefix)
 	local nIndex = 1;
 	while true do
-		local wgt = cControl.findWidget(RICH_WIDGET_NAME .. nIndex);
+		local wgt = cControl.findWidget(sPrefix .. nIndex);
 		if not wgt then
 			return;
 		end
 		wgt.destroy();
 		nIndex = nIndex + 1;
 	end
+end
+
+function clearRichText(cControl)
+	clearNamedWidgets(cControl, RICH_WIDGET_NAME);
 end
 
 -- Returns the height used (including the optional nTopPad rendered above
@@ -1317,7 +1334,7 @@ function setRichText(cControl, tSegments, nWidth, nLineHeight, nTopPad)
 				nIndex = nIndex + 1;
 				local wWord = cControl.addTextWidget({
 					name = RICH_WIDGET_NAME .. nIndex,
-					font = tSegment.sFont or "cc_body",
+					font = tSegment.sFont or ChatCardsTheme.font("cc_body"),
 					text = sWord,
 					position = "topleft", x = 0, y = 0,
 				});
@@ -1430,10 +1447,10 @@ function onRichTextHover(cControl, x, y)
 	end
 	if tState.nHoverSegment then
 		local tPrev = tState.tSegments[tState.nHoverSegment];
-		tintSegment(tState.nHoverSegment, (tPrev and tPrev.sColor) or RICH_TEXT_COLOR);
+		tintSegment(tState.nHoverSegment, (tPrev and tPrev.sColor) or ChatCardsTheme.color("body"));
 	end
 	if nSegment then
-		tintSegment(nSegment, LINK_HOVER_COLOR);
+		tintSegment(nSegment, ChatCardsTheme.color("link_hover"));
 	end
 	tState.nHoverSegment = nSegment;
 
@@ -1443,12 +1460,22 @@ function onRichTextHover(cControl, x, y)
 end
 
 -- Whole-control links (the header name on action and speech cards).
--- sNormalColor is the control font's colour, restored on hover end.
-function setControlLink(cControl, sClass, sPath, sNormalColor)
+-- sNormalToken names the theme colour of the control's font ("name",
+-- "headertitle", "body"), restored on hover end and on a theme change.
+function setControlLink(cControl, sClass, sPath, sNormalToken)
 	if sClass and sPath then
-		_tControlLinks[cControl] = { sClass = sClass, sPath = sPath, sNormal = sNormalColor };
+		_tControlLinks[cControl] = { sClass = sClass, sPath = sPath, sNormal = sNormalToken };
 	else
 		_tControlLinks[cControl] = nil;
+	end
+end
+
+-- After a theme change: every linked control back to its font's colour
+-- (see reapplyTheme). Lives here because _tControlLinks is local to this
+-- part of the file.
+function refreshControlLinkColors()
+	for cControl, tLink in pairs(_tControlLinks) do
+		cControl.setColor(ChatCardsTheme.color(tLink.sNormal));
 	end
 end
 
@@ -1473,7 +1500,7 @@ function onLinkControlHover(cControl, bOver)
 	if cControl.setHoverCursor then
 		cControl.setHoverCursor(bOver and "hand" or "arrow");
 	end
-	cControl.setColor(bOver and LINK_HOVER_COLOR or tLink.sNormal);
+	cControl.setColor(ChatCardsTheme.color(bOver and "link_hover" or tLink.sNormal));
 end
 
 -- ===== Actor links =====
@@ -1501,12 +1528,9 @@ function applyActorLink(tSegment, sActorNode)
 	return tSegment;
 end
 
--- Header name colour: must match cc_name in graphics_chatcards.xml.
-local NAME_COLOR = "FF3B2A12";
-
 function setActorNameLink(cControl, sActorNode)
 	local sClass, sPath = resolveActorLink(sActorNode);
-	setControlLink(cControl, sClass, sPath, NAME_COLOR);
+	setControlLink(cControl, sClass, sPath, "name");
 end
 
 -- Actor node path for a display name parsed back out of a chat message
@@ -1632,7 +1656,9 @@ function setCardPortrait(cIcon, cToken, cFrame, t)
 	-- hence the centred placement.
 	if cFrame then
 		cFrame.addBitmapWidget({
-			icon = "cc_portrait_cover",
+			-- Named so a theme change can swap its art (applyWindow).
+			name = ChatCardsTheme.PORTRAIT_COVER_WIDGET,
+			icon = ChatCardsTheme.icon("cc_portrait_cover"),
 			position = "topleft",
 			x = (PORTRAIT_SIZE + 4) / 2, y = (PORTRAIT_SIZE + 4) / 2,
 			w = PORTRAIT_SIZE, h = PORTRAIT_SIZE,
