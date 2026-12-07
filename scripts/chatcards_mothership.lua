@@ -60,6 +60,18 @@ local _tSpanish = {
 	["Wound: %s"] = "Herida: %s",
 	["Wound rolled"] = "Herida tirada",
 
+	-- Stats and saves: the desc names them in English (the ruleset reads
+	-- it); Mothership en español translates them only in the chat text.
+	["Strength"] = "Fuerza",
+	["Speed"] = "Velocidad",
+	["Intellect"] = "Intelecto",
+	["Combat"] = "Combate",
+	["Instinct"] = "Instinto",
+	["Sanity"] = "Cordura",
+	["Fear"] = "Miedo",
+	["Body"] = "Cuerpo",
+	["Loyalty"] = "Lealtad",
+
 	-- Roll card titles, outcomes and lines.
 	["%s Check"] = "Tirada de %s",
 	["Check"] = "Tirada",
@@ -84,7 +96,6 @@ local _tSpanish = {
 	["Advantage"] = "Ventaja",
 	["Disadvantage"] = "Desventaja",
 	["Safe"] = "Segura",
-	["Dropped %s"] = "Descartado %s",
 	["+%s Min Stress"] = "+%s estrés mín.",
 	["+%s Stress"] = "+%s estrés",
 	["-%s Stress"] = "-%s estrés",
@@ -205,6 +216,12 @@ function onInit()
 	ChatCardsManager.setChatInsets({ nLeft = 13, nRight = 15, nTop = 18, nListRight = 16 });
 
 	ChatCardsCore.setRollCardBuilder(buildRollCard);
+	-- Advantage rolls lose their discarded dice before the card is built;
+	-- the wrap keeps them for the card's dice row.
+	if ActionsManager2 and ActionsManager2.decodeAdvantage then
+		_fDecodeAdvantage = ActionsManager2.decodeAdvantage;
+		ActionsManager2.decodeAdvantage = onDecodeAdvantage;
+	end
 	ChatCardsManager.registerMessageFormatter(formatApplyMessage);
 
 	ChatCardsManager.setDiceDropHandler(applyDiceDrop);
@@ -291,14 +308,47 @@ function onInit()
 end
 
 --
+--	ADVANTAGE DICE
+--
+
+-- The ruleset rolls advantage/disadvantage as the dice twice over, then
+-- its decodeAdvantage takes the losing set out of aDice and notes only
+-- its total ("[DROPPED 73]"). The card shows both sets, as 5E's does: the
+-- whole throw, in roll order, is kept on the roll (encoded, so it is plain
+-- data like the rest of rRoll) with the dice taken out marked dropped.
+_fDecodeAdvantage = nil;
+
+function onDecodeAdvantage(rRoll, ...)
+	local aBefore = {};
+	for _, d in ipairs((rRoll and rRoll.aDice) or {}) do
+		table.insert(aBefore, d);
+	end
+	_fDecodeAdvantage(rRoll, ...);
+	if (#aBefore == 0) or (#(rRoll.aDice or {}) >= #aBefore) then
+		return;
+	end
+	local tKept = {};
+	for _, d in ipairs(rRoll.aDice) do
+		tKept[d] = true;
+	end
+	local aAll = {};
+	for _, d in ipairs(aBefore) do
+		if type(d) == "table" then
+			table.insert(aAll, { type = d.type, result = d.result, dropped = not tKept[d] });
+		end
+	end
+	rRoll.sChatCardsDice = ChatCardsManager.encodeDiceResults(aAll);
+end
+
+--
 --	ROLL KINDS
 --
 
 -- Per roll type: the card title (from the desc's label) and whether the
 -- roll is d100 roll-under (shows its target number).
 local _tKinds = {
-	check = { fTitle = function(s) return (s ~= "") and L("%s Check", s) or L("Check"); end, bUnder = true },
-	save = { fTitle = function(s) return (s ~= "") and L("%s Save", s) or L("Save"); end, bUnder = true },
+	check = { fTitle = function(s) return (s ~= "") and L("%s Check", L(s)) or L("Check"); end, bUnder = true },
+	save = { fTitle = function(s) return (s ~= "") and L("%s Save", L(s)) or L("Save"); end, bUnder = true },
 	rest = { fTitle = function() return L("Rest Save"); end, bUnder = true },
 	mother = { fTitle = function(s) return (s ~= "") and s or L("Roll"); end, bUnder = true },
 	attack = { fTitle = function() return L("Attack"); end, bUnder = true, bLabelLine = true },
@@ -414,8 +464,10 @@ local function readNote(sToken)
 	end
 
 	local sDropped = sToken:match("^DROPPED (%-?%d+)$") or sToken:match("^DESCARTADO (%-?%d+)$");
+	-- The discarded dice show dimmed in the dice row (see
+	-- onDecodeAdvantage): no tag.
 	if sDropped then
-		return { sText = L("Dropped %s", sDropped) };
+		return nil;
 	end
 	-- Desktop modifier buttons ("[+5]", "[-10]").
 	if sToken:match("^[%+%-]%d+$") then
@@ -445,7 +497,7 @@ local function readNote(sToken)
 	end
 
 	if (sToken == "PANIC CHECK") or (sToken == "TIRADA DE PÁNICO") then
-		return { sText = L("Panic Check"), sStyle = "negative" };
+		return { sText = L("Panic!"), sStyle = "negative" };
 	end
 	if sToken == "-1 MAX WOUNDS" then
 		return { sText = L("-1 Max Wounds"), sStyle = "negative" };
@@ -1510,6 +1562,10 @@ function buildRollCard(rSource, rTarget, rRoll, tMessages)
 	local sLabel = getDescLabel(sDesc);
 
 	local tExtra = { tTags = {}, tResults = {} };
+	-- The discarded advantage dice, back in the row (see onDecodeAdvantage).
+	if (rRoll.sChatCardsDice or "") ~= "" then
+		tExtra.sDice = rRoll.sChatCardsDice;
+	end
 	-- Result lines: what the roll produced first, then the notes' own.
 	local tLines = {};
 	local tNoteLines = {};
