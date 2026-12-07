@@ -1446,8 +1446,10 @@ function formatApplyMessage(msg, sText)
 			table.insert(tTags, tTag);
 		end
 	end
-	-- Wounds left to roll on the table (the ruleset's automatic wound
-	-- rolls off), with the hit's wound type the host marked: a button.
+	-- In play order, a row each: the wound, then the death save, then the
+	-- armour. Wounds left to roll on the table (the ruleset's automatic
+	-- wound rolls off) carry the hit's wound type the host marked.
+	local tActions = {};
 	local sWoundId, sCrit, nToRoll, bDeathSave = readWoundMark(tTokens);
 	if sWoundId then
 		if sCrit ~= "" then
@@ -1457,8 +1459,6 @@ function formatApplyMessage(msg, sText)
 				end
 			end
 		end
-		-- In play order, a row each: the wound, then the death save.
-		local tActions = {};
 		if nToRoll > 0 then
 			table.insert(tActions, ACTION_WOUND .. ":" .. nToRoll);
 		end
@@ -1470,16 +1470,20 @@ function formatApplyMessage(msg, sText)
 		if #tActions > 0 then
 			tCard.sCardId = sWoundId;
 			tCard.sCrit = sCrit;
-			tCard.sActions = table.concat(tActions, ";");
 		end
 	end
-	tCard.sNotes = table.concat(tLines, "\n");
-	tCard.sTags = ChatCardsManager.encodeTags(tTags);
 	for _, tTag in ipairs(tTags) do
 		if tTag.sText == L("Armor destroyed") then
-			tCard.sAction = ACTION_BROKEN_ARMOR;
+			-- "!": a row of its own, never beside the chips (a destroyed
+			-- armour comes with three of them, which its long label
+			-- would overlap).
+			table.insert(tActions, "!" .. ACTION_BROKEN_ARMOR);
+			break;
 		end
 	end
+	tCard.sActions = table.concat(tActions, ";");
+	tCard.sNotes = table.concat(tLines, "\n");
+	tCard.sTags = ChatCardsManager.encodeTags(tTags);
 	ChatCardsManager.addCard("chatcard_applied", tCard);
 	return true;
 end
