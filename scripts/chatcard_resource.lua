@@ -90,6 +90,10 @@ function absorbCard(sClass, tData)
 			or (tData.sResource ~= _tData.sResource) then
 		return false;
 	end
+	-- Amountless notices ("has no hope to spend") have nothing to add up.
+	if not tonumber(tData.sAmount or "") or not tonumber(_tData.sAmount or "") then
+		return false;
+	end
 
 	_tData.sAmount = tostring((tonumber(_tData.sAmount) or 0) + (tonumber(tData.sAmount) or 0));
 	_nRenderedWidth = nil;

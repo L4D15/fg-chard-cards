@@ -89,8 +89,17 @@ The system's signature mechanic gets the card treatment:
   "Reaction [12][vs. DC 14] -> [for X]" lines with no bracketed tag, so
   they can't ride the roll-tag vocabulary. Skip patterns are never
   applied to speech-mode messages.
-- **Apply banners**: Regeneration ("recovers N hit points") — plus
-  defaults Damage, Heal.
+- **Apply banners**: Regeneration ("recovers N hit points"); Damage and
+  Heal are worded in HP, read from the apply message's HP line
+  (`[Wound] Marks 2 (Major)` / `[Wound] Clears 3`): "**Archer Guard**
+  loses 2 HP (7 damage, Major)", "loses no HP (7 damage, resisted)",
+  "recovers 3 HP". The players' short copy has no such line and keeps the
+  plain "takes damage".
+- **Resource-only damage/heal** (hope, fear, stress — "DMG: 1 Stress
+  [SELF]"): no roll card when diceless (the power card row still shows
+  the amount); the apply message is tagged `[CCECONOMY]` on its label and
+  dropped, and the resource card tells it ("has marked 1 stress", "has
+  spent 1 hope", "has no hope to spend" when the cost cannot be paid).
 
 ## Ruleset facts worth remembering (from the pak)
 

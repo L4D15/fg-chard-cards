@@ -32,6 +32,10 @@ local _fStepFearAdjustment = nil;
 local COLOR_HOPE_DIE = "FFF9B70D";
 local COLOR_FEAR_DIE = "FF251566";
 
+-- Tag on the apply message of resource-only damage or healing (see
+-- onApplySetHealth).
+ECONOMY_MARK = "CCECONOMY";
+
 function onInit()
 	-- Adapter gate: same-named but incompatible action managers exist on
 	-- other systems (5E and PFRPG2 both define their own ActionAttack).
@@ -56,6 +60,11 @@ function onInit()
 	ChatCardsManager.registerSkipPatterns({ "^Reaction%s" });
 	ChatCardsManager.registerApplyBanners({
 		Regeneration = { sVerb = "recovers", sUnit = "hit points" },
+		-- Damage is not HP: it marks 1-3 HP (4 with massive damage) by the
+		-- target's thresholds. The ruleset notes the HP marked and the
+		-- severity on the apply message; the banner says that.
+		Damage = { sVerb = "takes", sUnit = "damage", fFormat = formatDamageBanner },
+		Heal = { sVerb = "recovers", sUnit = "hit points", fFormat = formatHealBanner },
 	});
 
 	-- Hope/fear die glyph accents: encodeDualityDice marks the two duality
@@ -179,6 +188,10 @@ function onInit()
 		"^'[^']+' marks '" .. sHpV .. "'", "^'[^']+' clears '" .. sHpV .. "'",
 		"^'[^']+' marks '" .. sStressV .. "'", "^'[^']+' clears '" .. sStressV .. "'",
 		"^Fear Gained$", "^Fear Marked$",
+		-- Apply messages of resource-only damage or healing, marked by
+		-- onApplySetHealth: the resource card says what happened, the
+		-- generic "takes N damage" banner would misread it.
+		"%[" .. ECONOMY_MARK .. "%]",
 	});
 
 	-- This ruleset's card tags. Duality (Hope/Fear/Critical) rides every
@@ -240,22 +253,75 @@ function onApplyFearAndMessage(rSource, rRoll)
 	return bResult;
 end
 
--- Actor-held pools (a PC's hope, mostly): the original computes, applies
--- and words the adjustments (its "[Hope] Spends 1" notification is dropped
--- by the skip patterns), and leaves the nPrevWounds/nWounds pairs behind,
--- which are re-read here for the cards. Both pools count upward, so a
--- positive adjustment is a gain — the ruleset words it the same way.
+-- Pools an apply cards, with the verbs for a change up / down in the
+-- stored count. Hope is stored as its value (a cost lowers it), stress as
+-- marks (a cost raises it). Fear here is an actor-held pool; the GM's goes
+-- through applyFearAndMessage. HP and armor keep the ruleset's banner.
+local _tApplyPools = {
+	{ sResource = "hope", sUp = "gained", sDown = "spent" },
+	{ sResource = "fear", sUp = "gained", sDown = "spent" },
+	{ sResource = "stress", sUp = "marked", sDown = "cleared" },
+};
+
+-- Damage/heal types that are a resource cost or gain rather than damage
+-- ("Damage 1 Hope [SELF]", "DMG: 1 Stress [SELF]").
+local _tResourceTypes = { hope = true, fear = true, stress = true };
+
+-- Actor-held pools: the original computes, applies and words the
+-- adjustments (its "[Hope] Spends 1" notification is dropped by the skip
+-- patterns), and leaves the nPrevWounds/nWounds pairs behind, which are
+-- re-read here for the cards.
+-- A hope cost the character cannot pay (or a gain past the cap) changes
+-- nothing and the ruleset says nothing; the card says so instead.
+-- Resource-only damage or healing is not damage: its apply message is
+-- marked for the skip patterns, since the cards above (or the fear pool's)
+-- already tell it. Runs on the host before the apply message is built
+-- from the same rRoll.
 function onApplySetHealth(rActor, rRoll, tApplyData)
 	ActionHealthDH.applySetHealthDefault(rActor, rRoll, tApplyData);
 
-	for _, sResource in ipairs({ "hope", "fear" }) do
+	local tTypes = tApplyData.tDamageTypes or {};
+	local bDamage = (tApplyData.sType == "damage");
+	for _, tPool in ipairs(_tApplyPools) do
+		local sResource = tPool.sResource;
 		local tRes = (tApplyData.tHealth or {})[sResource];
 		if tRes and tRes.nPrevWounds and ((tRes.nWounds or 0) ~= tRes.nPrevWounds) then
 			local nAdj = (tRes.nWounds or 0) - tRes.nPrevWounds;
+			-- Same reach as the apply message it replaces: an enemy's
+			-- stress is GM-only when results are hidden from players.
+			local bSecret = not ActorManager.isFaction(rActor, "friend")
+				and not ActionsManager.getShowResultToPlayer(rActor, rActor);
 			sendResourceCard(rActor, nil,
-				(nAdj > 0) and "gained" or "spent", math.abs(nAdj), sResource);
+				(nAdj > 0) and tPool.sUp or tPool.sDown, math.abs(nAdj), sResource, bSecret);
+		elseif tRes and tTypes[sResource] and (sResource == "hope") then
+			ChatCardsManager.sendCardOOB({
+				sCardType = sResource,
+				sName = ChatCardsManager.getActorName(rActor, nil),
+				sActorNode = ActorManager.getCreatureNodeName(rActor) or "",
+				sVerb = bDamage and "no" or "reached",
+				sAmount = "",
+				sResource = bDamage and "hope to spend" or "the hope cap",
+			}, false);
 		end
 	end
+
+	-- On the label, not tNotifications: players who may not see the
+	-- result get the ruleset's short copy, label but no notifications.
+	if isResourceOnly(tTypes) and rRoll then
+		rRoll.sLabel = StringManager.trim((rRoll.sLabel or "") .. " [" .. ECONOMY_MARK .. "]");
+	end
+end
+
+-- True when every damage/heal type is a resource (and there is one).
+function isResourceOnly(tTypes)
+	local bAny = false;
+	for sType in pairs(tTypes or {}) do
+		if not _tResourceTypes[sType] then
+			return false;
+		end
+		bAny = true;
+	end
+	return bAny;
 end
 
 -- The pools the tracker wrap cards, with where each lives and its verb
@@ -701,6 +767,55 @@ end
 --	DAMAGE AND HEALING
 --
 
+-- The apply message's HP line, as applySetHealthDefault words it:
+-- "[Wound] Marks 2 (Major)" / "[Wound] Clears 3". Returns the count and
+-- the severity (damage only), or nil when the message has no such line —
+-- the players' short copy, a companion (its "HP" is stress), no HP change.
+local function readHpLine(sText, sAdjustment)
+	local sPattern = "%[" .. Interface.getString("resource_title_wound") .. "%]%s*"
+		.. Interface.getString(sAdjustment) .. "%s+(%d+)%s*%(?([^%)%]\r\n]*)%)?";
+	local sCount, sSeverity = sText:match(sPattern);
+	if not sCount then
+		return nil;
+	end
+	return tonumber(sCount), StringManager.trim(sSeverity or "");
+end
+
+local function hpPhrase(n)
+	return string.format("%d HP", n);
+end
+
+-- "Archer Guard loses 2 HP (7 damage, Major)." / resisted: "loses no HP
+-- (7 damage, resisted)". The players' short copy carries no amount and no
+-- notes: nil, so the plain "takes damage" stays.
+function formatDamageBanner(sText, sTarget, nValue)
+	local nHp, sSeverity = readHpLine(sText, "resource_adjustment_marks");
+	if nHp then
+		local tDetail = {};
+		if nValue then
+			table.insert(tDetail, string.format("%d damage", nValue));
+		end
+		if sSeverity ~= "" then
+			table.insert(tDetail, sSeverity);
+		end
+		local sDetail = (#tDetail > 0) and string.format(" (%s)", table.concat(tDetail, ", ")) or "";
+		return string.format("%s loses %s%s", sTarget, hpPhrase(nHp), sDetail);
+	end
+	if nValue and sText:match("%[RESISTED%]") then
+		return string.format("%s loses no HP (%d damage, resisted)", sTarget, nValue);
+	end
+	return nil;
+end
+
+-- "Razir recovers 2 HP".
+function formatHealBanner(sText, sTarget, nValue)
+	local nHp = readHpLine(sText, "resource_adjustment_clears");
+	if nHp then
+		return string.format("%s recovers %s", sTarget, hpPhrase(nHp));
+	end
+	return nil;
+end
+
 -- The card goes out BEFORE the original resolves: resolution applies the
 -- damage (thresholds, resources) when the roll landed on a target, and its
 -- apply banner must follow the roll that caused it.
@@ -709,16 +824,44 @@ function onDamageRoll(rSource, rTarget, rRoll)
 	-- when dropped (that is what applies it) — but it was already carded
 	-- when it was rolled, so don't card it again.
 	if (rRoll.sType == "damage") and not rRoll.sChatCardsRedrop then
-		sendDamageCard(rSource, rTarget, rRoll);
+		if isFixedEconomyRoll(rRoll) then
+			reportFixedEconomyRoll(rRoll);
+		else
+			sendDamageCard(rSource, rTarget, rRoll);
+		end
 	end
 	ActionDamageD20.onRoll(rSource, rTarget, rRoll);
 end
 
 function onHealRoll(rSource, rTarget, rRoll)
 	if (rRoll.sType == "heal") and not rRoll.sChatCardsRedrop then
-		sendHealCard(rSource, rTarget, rRoll);
+		if isFixedEconomyRoll(rRoll) then
+			reportFixedEconomyRoll(rRoll);
+		else
+			sendHealCard(rSource, rTarget, rRoll);
+		end
 	end
 	ActionDamageD20.onRoll(rSource, rTarget, rRoll);
+end
+
+-- "Damage 1 Hope [SELF]", "DMG: 1 Stress [SELF]": no dice, only resource
+-- clauses. That is a resource cost or gain, not a roll — the resource card that the apply
+-- produces tells it, so no roll card.
+function isFixedEconomyRoll(rRoll)
+	if #(rRoll.aDice or {}) > 0 then
+		return false;
+	end
+	local tTypes = {};
+	for _, tTag in ipairs(getClauseTypeTags(rRoll)) do
+		tTypes[tTag.sText:lower()] = true;
+	end
+	return isResourceOnly(tTypes);
+end
+
+-- A power card's row still reports its amount.
+function reportFixedEconomyRoll(rRoll)
+	ChatCardsManager.sendActionResult(rRoll, "set",
+		tostring(rRoll.nTotal or ActionsManager.total(rRoll)), "");
 end
 
 function sendDamageCard(rSource, rTarget, rRoll)
