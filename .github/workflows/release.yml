@@ -19,30 +19,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Read name and version from extension.xml
+      # Same script developers run locally (tools/build.sh), so the release
+      # package and the one tested in FG are built identically. It also
+      # writes name/version/tag/file to $GITHUB_OUTPUT.
+      - name: Build the .ext package
         id: meta
         run: |
-          read_element() {
-            grep -o "<$1>[^<]*</$1>" extension.xml | head -1 | sed "s/<[^>]*>//g;s/^[[:space:]]*//;s/[[:space:]]*\$//"
-          }
-          name=$(read_element name)
-          version=$(read_element version)
-          if [ -z "$version" ]; then
-            echo "::error file=extension.xml::No <version> element found"
-            exit 1
-          fi
-          # Spaces in the manifest name are fine; spaces in a download URL are not.
-          slug=$(echo "$name" | tr ' ' '-')
-          # The asset is deliberately UNVERSIONED: players drop it over the old
-          # copy in their extensions folder, and the same name keeps
-          # releases/latest/download/<slug>.ext a stable permalink. The version
-          # lives in the tag, the release title and the manifest instead.
-          {
-            echo "name=$name"
-            echo "version=$version"
-            echo "tag=v$version"
-            echo "file=$slug.ext"
-          } >> "$GITHUB_OUTPUT"
+          tools/build.sh --no-deploy
+          echo "--- package contents ---"
+          unzip -l dist/*.ext
 
       - name: Check whether this version was already released
         id: check
@@ -55,27 +40,6 @@ jobs:
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Build the .ext package
-        if: steps.check.outputs.exists == 'false'
-        run: |
-          set -euo pipefail
-          staging="$RUNNER_TEMP/ext"
-          mkdir -p "$staging"
-          # Runtime files only: the manifest, plus every directory it reaches
-          # through <includefile> and <script>. Design/, Docs/ and the markdown
-          # are repo documentation and never loaded by the ruleset.
-          cp extension.xml "$staging/"
-          cp -R common desktop graphics scripts "$staging/"
-          # Affinity sources, Python caches and Finder droppings live alongside
-          # the exported PNGs but mean nothing to FG. -depth so the directory
-          # removals do not yank the ground from under find's own descent.
-          find "$staging" -depth \( -name '*.af' -o -name '.DS_Store' -o -name '__pycache__' \) -exec rm -rf {} +
-          # An .ext is a plain zip with extension.xml at its ROOT — no wrapper
-          # directory, or the launcher will not see the extension.
-          ( cd "$staging" && zip -r -X "$GITHUB_WORKSPACE/${{ steps.meta.outputs.file }}" extension.xml common desktop graphics scripts )
-          echo "--- package contents ---"
-          unzip -l "${{ steps.meta.outputs.file }}"
 
       - name: Publish the release
         if: steps.check.outputs.exists == 'false'
