@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<root>
+	<!-- Options (scripts/manager_chatcards_theme.lua). A new theme needs an
+	     option_val_cctheme_<id> label here. -->
+	<string name="option_header_chatcards">ChatCards</string>
+	<string name="option_label_CCTHEME">Card theme</string>
+	<string name="option_val_cctheme_parchment">Parchment</string>
+	<string name="option_val_cctheme_dark">Dark</string>
+	<string name="option_val_cctheme_terminal">Dark Terminal</string>
+</root>

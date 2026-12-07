@@ -1,44 +1,16 @@
 <?xml version="1.0" encoding="iso-8859-1"?>
 <root>
-	<!-- ===== FRAMES (placeholder 9-slice art; swap the PNGs to restyle) ===== -->
-	<!-- Windowclass frames stretch over the window's margins too, so
-	     inter-card spacing has to come from the art rather than a margin.
-	     Both cc_card and cc_banner do it with a ~5px inset on every side, so
-	     their window classes carry no margins and their edges and corners
-	     agree; keep that inset (and the ~4px corner radius) in replacements.
+	<!-- SHARED art: used as-is whatever card theme the GM picks: the
+	     Daggerheart hope/fear cards and dice tints (system colours), sheet
+	     buttons, die glyphs (white art tinted from Lua), portrait layers.
+	     The themed set (card frames, pills, text fonts) lives in
+	     graphics/themes/<id>/theme.xml; see manager_chatcards_theme.lua. -->
 
-	     RESOLUTION: offsets are in bitmap pixels and the border bands draw
-	     1:1, so bigger art only sharpens the STRETCHED regions. To gain
-	     fill/ornament detail, grow the bitmap and keep the offset numbers
-	     unchanged; raising the offsets thickens borders instead of
-	     sharpening them. -->
-	<framedef name="cc_card">
-		<bitmap file="graphics/frames/cc_card.png" />
-		<offset>10,10,10,10</offset>
-	</framedef>
-	<!-- System messages (turn / damage applied). Same geometry as cc_card
-	     (5px inset, ~4px radius), darker fill. -->
-	<framedef name="cc_system_card">
-		<bitmap file="graphics/frames/cc_system_card.png" />
-		<offset>10,10,10,10</offset>
-	</framedef>
-	<!-- Effect notices (applied / expired), distinct from the plain system
-	     card. Same geometry again (5px inset, ~4px radius). -->
-	<framedef name="cc_effect_card">
-		<bitmap file="graphics/frames/cc_effect_card.png" />
-		<offset>10,10,10,10</offset>
-	</framedef>
+	<!-- ===== FRAMES (placeholder 9-slice art; swap the PNGs to restyle) ===== -->
+	<!-- Unused legacy frames, kept for restyling experiments. -->
 	<framedef name="cc_header">
 		<bitmap file="graphics/frames/cc_header.png" />
 		<offset>8,6,8,6</offset>
-	</framedef>
-	<!-- Speech bubble for spoken text. The tail sits in the top 6 rows at
-	     x=6..14, so the LEFT slice (16) must contain it whole or the 9-slice
-	     stretch would smear it, and the TOP slice (10) covers the tail plus
-	     the body's rounded corner. -->
-	<framedef name="cc_speak_area">
-		<bitmap file="graphics/frames/cc_speak_area.png" />
-		<offset>16,10,8,8</offset>
 	</framedef>
 	<!-- Unused: superseded by cc_speak_area. -->
 	<framedef name="cc_panel">
@@ -52,23 +24,6 @@
 	<framedef name="cc_resultheader">
 		<bitmap file="graphics/frames/cc_resultheader.png" />
 		<offset>6,5,6,5</offset>
-	</framedef>
-	<!-- Tag pills: one framedef per style, each 28x14. Pill art must be at the
-	     drawn height — a frame's border bands are never scaled, so taller art
-	     just makes a taller pill; Design/fit_pill_art.py converts an export of
-	     any size. Adding a style means a PNG, a framedef here, and a line in
-	     the cc_chip template's style table. -->
-	<framedef name="cc_tag_neutral">
-		<bitmap file="graphics/frames/cc_tag_neutral.png" />
-		<offset>7,6,7,6</offset>
-	</framedef>
-	<framedef name="cc_tag_positive">
-		<bitmap file="graphics/frames/cc_tag_positive.png" />
-		<offset>7,6,7,6</offset>
-	</framedef>
-	<framedef name="cc_tag_negative">
-		<bitmap file="graphics/frames/cc_tag_negative.png" />
-		<offset>7,6,7,6</offset>
 	</framedef>
 	<framedef name="cc_banner">
 		<bitmap file="graphics/frames/cc_banner.png" />
@@ -126,33 +81,20 @@
 	     portraits clipped to the card frame's corner radius. -->
 	<icon name="cc_portrait_base" file="graphics/icons/cc_portrait_base.png" />
 	<icon name="cc_portrait_mask" file="graphics/icons/cc_portrait_mask.png" />
-	<!-- Drawn over the avatar to round its corners (token controls cannot
-	     be masked); opaque in the frame colour outside a 4px-radius window -->
-	<icon name="cc_portrait_cover" file="graphics/icons/cc_portrait_cover.png" />
 	<portraitset name="ccard">
 		<base>cc_portrait_base</base>
 		<mask>cc_portrait_mask</mask>
 	</portraitset>
 
 	<!-- ===== FONTS ===== -->
-	<font name="cc_name">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="17" />
-		<color value="#3B2A12" />
-	</font>
-	<!-- Roll-type label inside the result area: muted, sits on the card art -->
-	<font name="cc_headertitle">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
-		<color value="#79756C" />
-	</font>
-	<font name="cc_subtitle">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
-		<color value="#8A7340" />
-	</font>
-	<font name="cc_body">
+	<!-- Fixed dark ink for the hope card's gold art, which keeps its colours
+	     in every theme (the themed cc_body may be light). Same faces and
+	     colour as the parchment theme's cc_body / cc_bodybold. -->
+	<font name="cc_body_ink">
 		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="14" />
 		<color value="#1A1A1A" />
 	</font>
-	<font name="cc_bodybold">
+	<font name="cc_bodybold_ink">
 		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
 		<color value="#1A1A1A" />
 	</font>
@@ -167,72 +109,17 @@
 		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
 		<color value="#FFFFFF" />
 	</font>
-	<font name="cc_chip">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="10" />
-		<color value="#FFFFFF" />
-	</font>
+	<!-- Unused. -->
 	<font name="cc_formula">
 		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="13" />
 		<color value="#FFFFFF" />
 	</font>
-	<font name="cc_total">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="26" />
-		<color value="#222222" />
-	</font>
-	<font name="cc_success">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
-		<color value="#2E7D32" />
-	</font>
-	<font name="cc_failure">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
-		<color value="#B22E2E" />
-	</font>
-	<font name="cc_outcome">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
-		<color value="#8A7340" />
-	</font>
-	<font name="cc_die">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
-		<color value="#FFFFFF" />
-	</font>
-	<!-- Story / narration text: italic, same colour as the body text. -->
-	<font name="cc_story">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="14" />
-		<color value="#1A1A1A" />
-	</font>
-	<!-- Apply banners: same colour as the card body text (#1A1A1A), kept as
-	     its own font so they can be restyled independently. -->
-	<font name="cc_bannertext">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
-		<color value="#1A1A1A" />
-	</font>
-	<!-- The rules text of an effect ("20 light; [D: 1 hour]"), under the effect
-	     card's sentence: a muted mauve of its own, matching the effect card's
-	     art rather than the gold detail lines. -->
-	<font name="cc_effectlogic">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
-		<color value="#9E768D" />
-	</font>
-	<!-- The power card's type line ("Level 1 Spell · Abjuration"): the same
+	<!-- Unused at present. The power card's type line ("Level 1 Spell · Abjuration"): the same
 	     italic gold as the roll card's player name (cc_subtitle) — secondary
 	     detail hanging off a heading — but its own font so either can be
 	     restyled alone. -->
 	<font name="cc_powertype">
 		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
 		<color value="#8A7340" />
-	</font>
-	<!-- The power card's "Show/Hide description" fold toggle: italic like the
-	     detail lines, in the muted grey of cc_headertitle so it pairs with
-	     the "Actions" header. The toggle's script tints it on hover — keep
-	     its NORMAL_COLOR in step with this. -->
-	<font name="cc_foldtoggle">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
-		<color value="#79756C" />
-	</font>
-	<!-- Engine/system notices: muted italic, so announcements, errors and
-	     turn/effect chatter read as background noise next to the cards. -->
-	<font name="cc_notice">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
-		<color value="#5F5B52" />
 	</font>
 </root>

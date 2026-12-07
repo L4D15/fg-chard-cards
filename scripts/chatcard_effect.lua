@@ -5,8 +5,9 @@
 -- control (see ChatCardsManager.setRichText).
 --
 
-local FONT_TEXT = "cc_body";
-local FONT_BOLD = "cc_bodybold";
+-- Themed fonts, resolved at the top of every getSentenceSegments (the card
+-- theme can change between renders).
+local FONT_TEXT, FONT_BOLD;
 local LINE_HEIGHT = 18;
 -- The sentence control's left/right anchors, used to derive its width from the
 -- card's when the control cannot report its own yet.
@@ -34,6 +35,13 @@ function setData(t)
 		logic.setAnchoredHeight(0);
 	end
 
+	renderSentence();
+end
+
+-- Card theme changed (ChatCardsManager.reapplyTheme): the sentence's words
+-- are widgets in the old fonts, so drop the width memo and draw again.
+function applyTheme()
+	_nRenderedWidth = nil;
 	renderSentence();
 end
 
@@ -84,6 +92,8 @@ local function actorSegment(sName, sSuffix)
 end
 
 function getSentenceSegments()
+	FONT_TEXT = ChatCardsTheme.font("cc_body");
+	FONT_BOLD = ChatCardsTheme.font("cc_bodybold");
 	local sName = _tData.sName or "";
 	-- Next-roll modifier variant ("**Bodyguard** experience will apply
 	-- **+1** to next roll of **Romualda**."): sBonus is the signed amount,
@@ -102,8 +112,7 @@ function getSentenceSegments()
 			{ sText = sApply, sFont = FONT_TEXT },
 			{
 				sText = sBonus, sFont = FONT_BOLD,
-				sColor = sBonus:match("^%-") and ChatCardsManager.COLOR_NEGATIVE
-					or ChatCardsManager.COLOR_POSITIVE,
+				sColor = ChatCardsTheme.color(sBonus:match("^%-") and "negative" or "positive"),
 			},
 			{ sText = "to next roll of", sFont = FONT_TEXT },
 			ChatCardsManager.applyActorLink(

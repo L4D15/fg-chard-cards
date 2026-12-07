@@ -31,6 +31,10 @@ their own card, in the spirit of modern VTT chat streams.
   compact banners instead of bracket-tag chatter. Table rolls show their
   drawn results right on the roll card, and `/help` (or `/commands`) lists
   every chat command — including ones other extensions add.
+- **Card themes** — the GM picks the cards' look under Options → ChatCards →
+  *Card theme* (Parchment, Dark or Dark Terminal, for now) to match the campaign's Fantasy
+  Grounds theme; the whole table sees the same one, and cards already in
+  the chat switch along.
 - **Nothing breaks** — the engine's real chat log stays alive underneath
   (hidden), so `/log` export, secret-roll handling and other extensions keep
   working. Secret rolls and GM-only messages keep their reach.

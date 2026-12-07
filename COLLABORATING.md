@@ -162,11 +162,15 @@ commits, commit messages prefixed with the branch name).
   `sLinkClass`/`sLinkPath`; header names are armed with `setActorNameLink`.
   Gating: charsheet nodes link wherever they resolve; NPC/CT nodes are
   GM-only (their stat blocks are not for players). The hover/unhover colours
-  are constants that must match `cc_bodybold` / `cc_name` in
-  `graphics_chatcards.xml`.
+  are card-theme colour tokens (`"name"`, `"body"`, `"link_hover"`...) that
+  must match the theme's fonts — see Card themes below.
+- **`ChatCardsTheme`** (`manager_chatcards_theme.lua`) — card themes: the GM
+  option, asset-name resolution (`frame`/`font`/`icon`), the colour tables,
+  and the per-class skin table that re-skins a card's window frame and
+  control fonts (`applyWindow`).
 - **`graphics/`** — placeholder 9-slice frames (generated flat-color art) and
-  fonts. Swap the PNGs in `graphics/frames/` and the colors in
-  `graphics_chatcards.xml` to restyle everything without touching code.
+  fonts: the shared set in `graphics_chatcards.xml`, the themed set in
+  `graphics/themes/<id>/theme.xml`.
 
 ## Adding a ruleset adapter
 
@@ -253,10 +257,9 @@ manager and `ChatCardsCore`.
    usage errors and unknown-command replies still answer into the void.
    There is no read/notify API on the chat control (extensions that read
    history resort to the campaign's `chatlog.html` on disk).
-2. **Theming**: the placeholder art doesn't follow the loaded theme. Planned:
-   reuse CoreRPG's theme-overridden assets (`chatframe_*` frames, chat
-   fonts, `d4icon`..`d20icon`, the `chat` portraitset) for the outer chrome
-   so dark themes and ruleset themes style the cards automatically.
+3. **Theming**: cards do not follow the FG theme on their own; the GM picks
+   a matching card theme in Options (see Card themes). The hope/fear cards,
+   die glyphs and portrait badges are shared by every card theme.
 
 Resolved during playtesting: card heights (windows size to their `sizer`
 control), local echo (receive fires for own messages), duplicate attack
@@ -264,6 +267,44 @@ text (mixed-case apply messages), basic dice throws (resolveAction hook),
 card background frames (windowclass-level `<frame>`), portraits
 (portrait -> token/picture -> GM badge -> "?"), itemized modifier
 breakdowns, weapon-property chips, dedicated save/check/skill cards.
+
+## Card themes
+
+The GM picks the cards' look in Options → ChatCards → *Card theme*, to match
+the FG theme the campaign loads. It is a campaign option, so every client
+draws the same theme, and changing it re-skins the cards already in the chat.
+This is the cards' own art only; FG's theme is untouched.
+
+- **Assets.** FG cannot swap a framedef's bitmap or a font's colour at
+  runtime, so each theme defines its own copies under suffixed names:
+  `graphics/themes/parchment/theme.xml` (the default, bare names such as
+  `cc_card`) is the themed set, and every other theme defines each of
+  those names again as `<name>__<id>` (`cc_card__dark`). Everything else
+  (`graphics/graphics_chatcards.xml`) is shared by all themes.
+- **Code.** Anything themed is drawn through `ChatCardsTheme.frame/font/icon`
+  and `ChatCardsTheme.color(token)`, never a literal name or colour. The
+  windowclass XML keeps the default theme's names; the frames and fonts it
+  sets are listed again in `_tClassSkins` so `applyWindow` can swap them.
+  Widget-built parts are the card script's job: a card defines
+  `applyTheme()` to redraw them (named widgets, cleared before each pass with
+  `ChatCardsManager.clearNamedWidgets`).
+- **Adding a theme** `<id>`: a `graphics/themes/<id>/theme.xml` with every
+  themed name suffixed `__<id>` (bitmaps may point at the parchment PNGs),
+  an `<includefile>` in `extension.xml`, an `<id>` colour table and entry in
+  `_tThemeOrder` in `manager_chatcards_theme.lua`, and an
+  `option_val_cctheme_<id>` string in `common/strings_chatcards.xml`.
+  `tools/build.sh` refuses to build when any of that is missing.
+- **Making a name themed**: move it into the parchment `theme.xml`, add it to
+  every theme, and resolve it through `ChatCardsTheme` wherever it is used.
+- **The `dark` theme** is a test theme generated from parchment by
+  `Design/gen_dark_theme.py` (lightness inverted, fixed font-colour map);
+  rerun it after changing parchment art, or replace it with drawn art.
+- **The `terminal` theme** ("Dark Terminal", green-phosphor CRT) is drawn
+  by `Design/gen_terminal_theme.py`: its frames, pills and portrait cover,
+  its font table (VT323 for display text, IBM Plex Mono for the rest) and
+  `theme.xml`. Its palette and the "= font" entries of its colour table in
+  `manager_chatcards_theme.lua` must agree; rerun it after changing parchment
+  geometry or adding a themed name.
 
 ## Restyling
 
@@ -279,6 +320,9 @@ All art is placeholder. Regenerate or replace:
   sheet button (regenerate with `Design/gen_send_button.py`)
 
 Frame offsets are in bitmap pixels and border bands draw 1:1 — see the
-comments in `graphics/graphics_chatcards.xml` for the geometry each frame
-must keep. Fonts are Noto Sans (copied from CoreRPG, SIL OFL); sizes and
-colors live in `graphics/graphics_chatcards.xml`.
+comments in `graphics/themes/parchment/theme.xml` and
+`graphics/graphics_chatcards.xml` for the geometry each frame must keep.
+Fonts are Noto Sans (copied from CoreRPG, SIL OFL), plus VT323 and IBM Plex
+Mono for the terminal theme (from Google Fonts, SIL OFL; licences next to
+them in `graphics/fonts/OFL-*.txt`); sizes and colors live in
+each theme's `theme.xml` (and the shared ones in `graphics_chatcards.xml`).

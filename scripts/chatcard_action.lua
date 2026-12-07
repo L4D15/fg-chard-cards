@@ -18,14 +18,13 @@ local RESULT_TOP_PAD = 4;
 local RESULT_SIDES = 140;
 local RESULT_FALLBACK_WIDTH = 160;
 
--- The die art is white so it can be tinted here; without a tint it would be
--- invisible on the card. Normal dice sit a step darker than the neutral tag
--- pill (a ~90% shade of its #D8D2BD), so the shapes read against the result
--- box; the mockup's understated grey was #C0C0C0.
-local DIE_COLOR = "FFC2BDAA";
--- Dropped by advantage/disadvantage: dimmed the way native chat dims it.
-local DIE_COLOR_DROPPED = "80C2BDAA";
-local DIE_LABEL_DROPPED = "80FFFFFF";
+-- The die art is white so it can be tinted (the card theme's "die" colours;
+-- dropped dice are dimmed the way native chat dims them).
+
+-- Widget name prefixes, so a re-render (applyTheme) can drop the previous
+-- pass: body/modifier lines and die glyphs.
+local LINE_WIDGET = "ccline";
+local DIE_WIDGET = "ccdie";
 
 -- No weak tables in FG's sandbox: the manager's link state is released by
 -- hand when the card closes.
@@ -48,8 +47,10 @@ local _nResultsHeight = 0;
 local _nLeftBase = 0;
 local _bChips = false;
 local _nBoxContent = 0;
+local _tData = nil;
 
 function setData(t)
+	_tData = t;
 	_tDragRoll = buildDragRoll(t);
 	_sDragActorNode = t.sActorNode or "";
 	setResultCursor(_tDragRoll and "hand" or "arrow");
@@ -59,31 +60,13 @@ function setData(t)
 	title.setValue(t.sTitle or "");
 	ChatCardsManager.setCardPortrait(porticon, tokenview, portraitframe, t);
 
-	-- Empty body lines collapse so they don't inflate the card height;
-	-- the card then hugs whichever column is actually taller.
-	setBodyLine(line1, t.sLine1 or "");
-	local bMods = setModifierLine(line2, t.sMods or "");
-	if not bMods then
-		setBodyLine(line2, t.sLine2 or "");
-	end
-
 	total.setValue(t.sTotal or "");
 
 	local sOutcome = t.sOutcome or "";
 	outcome.setValue(sOutcome);
 	outcome.setAnchoredHeight((sOutcome ~= "") and 16 or 0);
-	-- Prefix match, so system flavours ("Critical Success!") keep the tint.
-	if sOutcome:match("^Success") or sOutcome:match("^Critical") then
-		outcome.setFont("cc_success");
-	elseif sOutcome:match("^Failure") or sOutcome:match("^Fumble") then
-		outcome.setFont("cc_failure");
-	else
-		outcome.setFont("cc_outcome");
-	end
 
-	local bChips = setTags(t.sTags or "");
-
-	local nDiceHeight = setDiceResults(t.sDice or "");
+	local bMods, bChips, nDiceHeight = renderBody(t);
 
 	-- Result-area content: dice rows + 30 total + outcome line when there is
 	-- one (its row overlaps the total's by 4px).
@@ -106,6 +89,45 @@ function setData(t)
 	-- first layout re-renders at the card's real width.
 	_tResults = decodeResults(t);
 	_nResultsHeight = 0;
+	_nRenderedWidth = nil;
+	renderSentence();
+end
+
+-- Everything drawn in the card theme's fonts and colours beyond what
+-- ChatCardsTheme.applyWindow sets: body lines (empty ones collapse so they
+-- don't inflate the card height; the card then hugs whichever column is
+-- actually taller), outcome font, chips and dice. Re-runnable: each part
+-- drops its previous widgets first, and the same data gives the same sizes.
+function renderBody(t)
+	setBodyLine(line1, t.sLine1 or "");
+	local bMods = setModifierLine(line2, t.sMods or "");
+	if not bMods then
+		setBodyLine(line2, t.sLine2 or "");
+	end
+
+	-- Prefix match, so system flavours ("Critical Success!") keep the tint.
+	local sOutcome = t.sOutcome or "";
+	if sOutcome:match("^Success") or sOutcome:match("^Critical") then
+		outcome.setFont(ChatCardsTheme.font("cc_success"));
+	elseif sOutcome:match("^Failure") or sOutcome:match("^Fumble") then
+		outcome.setFont(ChatCardsTheme.font("cc_failure"));
+	else
+		outcome.setFont(ChatCardsTheme.font("cc_outcome"));
+	end
+
+	local bChips = setTags(t.sTags or "");
+	local nDiceHeight = setDiceResults(t.sDice or "");
+	return bMods, bChips, nDiceHeight;
+end
+
+-- Card theme changed (ChatCardsManager.reapplyTheme): redraw the widget
+-- parts and the results list. Heights are unchanged (same data, same font
+-- sizes in every theme), so the layout stays as setData left it.
+function applyTheme()
+	if not _tData then
+		return;
+	end
+	renderBody(_tData);
 	_nRenderedWidth = nil;
 	renderSentence();
 end
@@ -189,9 +211,9 @@ function getResultSegments()
 	local tSegments = {};
 	for _, tResult in ipairs(_tResults) do
 		table.insert(tSegments, {
-			sText = "Result:", sFont = "cc_bodybold", bNewLine = true,
+			sText = "Result:", sFont = ChatCardsTheme.font("cc_bodybold"), bNewLine = true,
 		});
-		local tValue = { sText = tResult.sText, sFont = "cc_body" };
+		local tValue = { sText = tResult.sText, sFont = ChatCardsTheme.font("cc_body") };
 		if (tResult.sClass ~= "") and (tResult.sRecord ~= "") then
 			tValue.sLinkClass = tResult.sClass;
 			tValue.sLinkPath = tResult.sRecord;
@@ -270,6 +292,7 @@ end
 -- "Label:" part in bold and the value after it in the regular body font.
 -- Widgets are positioned by their center, so each is measured first.
 function setBodyLine(cLine, sText)
+	ChatCardsManager.clearNamedWidgets(cLine, LINE_WIDGET);
 	if sText == "" then
 		cLine.setAnchoredHeight(0);
 		return;
@@ -286,7 +309,8 @@ function setBodyLine(cLine, sText)
 	local nLabelWidth = 0;
 	if sLabel ~= "" then
 		local wLabel = cLine.addTextWidget({
-			font = "cc_bodybold", text = sLabel,
+			name = LINE_WIDGET .. "1",
+			font = ChatCardsTheme.font("cc_bodybold"), text = sLabel,
 			position = "topleft", y = 8,
 		});
 		if wLabel then
@@ -297,7 +321,10 @@ function setBodyLine(cLine, sText)
 
 	if sValue ~= "" then
 		local wValue = cLine.addTextWidget({
-			font = "cc_body", text = sValue,
+			-- Consecutive with the label's name when there is one, so
+			-- clearNamedWidgets finds both.
+			name = LINE_WIDGET .. ((sLabel ~= "") and "2" or "1"),
+			font = ChatCardsTheme.font("cc_body"), text = sValue,
 			position = "topleft", y = 8,
 		});
 		if wValue then
@@ -332,9 +359,8 @@ end
 -- coloured — the trailing +/- token — and only when the segment carries a
 -- style, so the roll's own bonus stays plain. Returns whether anything was
 -- rendered.
-local _tSegmentColors = nil;
-
 function setModifierLine(cLine, sMods)
+	ChatCardsManager.clearNamedWidgets(cLine, LINE_WIDGET);
 	local tSegments = ChatCardsManager.decodeTags(sMods);
 	if #tSegments == 0 then
 		cLine.setAnchoredHeight(0);
@@ -342,19 +368,25 @@ function setModifierLine(cLine, sMods)
 	end
 	cLine.setAnchoredHeight(16);
 
-	_tSegmentColors = _tSegmentColors or {
-		positive = ChatCardsManager.COLOR_POSITIVE,
-		negative = ChatCardsManager.COLOR_NEGATIVE,
+	local tSegmentColors = {
+		positive = ChatCardsTheme.color("positive"),
+		negative = ChatCardsTheme.color("negative"),
 	};
+	local sFont = ChatCardsTheme.font("cc_body");
 
 	-- Widgets are positioned by their centre, so each piece is measured and
 	-- the pen advances by its width.
 	local nX = 0;
+	local nPieces = 0;
 	local function addPiece(sText, sColor)
 		if (sText or "") == "" then
 			return;
 		end
-		local wPiece = cLine.addTextWidget({ font = "cc_body", text = sText, position = "topleft", y = 8 });
+		nPieces = nPieces + 1;
+		local wPiece = cLine.addTextWidget({
+			name = LINE_WIDGET .. nPieces,
+			font = sFont, text = sText, position = "topleft", y = 8,
+		});
 		if not wPiece then
 			return;
 		end
@@ -375,7 +407,7 @@ function setModifierLine(cLine, sMods)
 		local sName, sValue = tSegment.sText:match("^(.-)%s*([%+%-][%dd]%w*)$");
 		if sName then
 			addPiece(sName .. " ", nil);
-			addPiece(sValue, _tSegmentColors[tSegment.sStyle or ""]);
+			addPiece(sValue, tSegmentColors[tSegment.sStyle or ""]);
 		else
 			addPiece(tSegment.sText, nil);
 		end
@@ -397,7 +429,7 @@ end
 -- (Daggerheart's hope/fear dice, prefixed "h"/"f"). Dropped dice stay dimmed.
 function getDieColor(sType, bDropped)
 	if bDropped then
-		return DIE_COLOR_DROPPED;
+		return ChatCardsTheme.color("die_dropped");
 	end
 	local sPrefix = (sType or ""):sub(1, 1);
 	local sStyle = ChatCardsCore.getDieStyle(sPrefix);
@@ -405,11 +437,11 @@ function getDieColor(sType, bDropped)
 		return sStyle;
 	end
 	if sPrefix == "g" then
-		return ChatCardsManager.COLOR_POSITIVE;
+		return ChatCardsTheme.color("positive");
 	elseif sPrefix == "r" then
-		return ChatCardsManager.COLOR_NEGATIVE;
+		return ChatCardsTheme.color("negative");
 	end
-	return DIE_COLOR;
+	return ChatCardsTheme.color("die");
 end
 
 -- Known die shapes by side count; anything else (custom dice) falls back to
@@ -431,6 +463,7 @@ end
 -- same way native chat dims them. Returns the height used, wrapping into
 -- as many rows as needed.
 function setDiceResults(sDice)
+	ChatCardsManager.clearNamedWidgets(diceresults, DIE_WIDGET);
 	local tItems = {};
 	for sEntry in string.gmatch(sDice, "[^;]+") do
 		local sType, sResult, sDropped = sEntry:match("^([^:]+):(%-?%d+):?(x?)$");
@@ -463,6 +496,7 @@ function setDiceResults(sDice)
 		local y = (nRow * (GLYPH + GAP)) + (GLYPH / 2);
 
 		local wBitmap = diceresults.addBitmapWidget({
+			name = DIE_WIDGET .. ((2 * i) - 1),
 			icon = getDieIcon(tItem.sType),
 			position = "topleft", x = x, y = y,
 			w = GLYPH, h = GLYPH,
@@ -471,11 +505,12 @@ function setDiceResults(sDice)
 			wBitmap.setColor(getDieColor(tItem.sType, tItem.bDropped));
 		end
 		local wText = diceresults.addTextWidget({
-			font = "cc_die", text = tItem.sResult,
+			name = DIE_WIDGET .. (2 * i),
+			font = ChatCardsTheme.font("cc_die"), text = tItem.sResult,
 			position = "topleft", x = x, y = y,
 		});
 		if wText and tItem.bDropped then
-			wText.setColor(DIE_LABEL_DROPPED);
+			wText.setColor(ChatCardsTheme.color("die_label_dropped"));
 		end
 	end
 	return nHeight;
