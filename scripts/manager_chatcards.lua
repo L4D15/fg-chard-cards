@@ -120,6 +120,7 @@ end
 local _tCardsById = {};
 local _fPerformAction = nil;
 local _fPerformMultiAction = nil;
+local _fActionDirect = nil;
 local _tPendingMark = nil;
 local _nNextCardId = 0;
 local _nNextVolley = 0;
@@ -137,11 +138,18 @@ function onInit()
 	-- (see performMarkedAction), so they are where the row marker is stamped
 	-- on: PowerManager.performAction funnels its rolls through
 	-- performMultiAction, single rolls (a target's save-vs) go through
-	-- performAction.
+	-- performAction. Rulesets with CoreRPG's action queue (5E since the
+	-- 2026-12 power rework: ActionsPerformManager.performActionQueue) roll
+	-- through actionDirect instead; the queue's first entry is rolled
+	-- synchronously, which is all a row's solo action needs.
 	_fPerformAction = ActionsManager.performAction;
 	ActionsManager.performAction = onMarkedPerformAction;
 	_fPerformMultiAction = ActionsManager.performMultiAction;
 	ActionsManager.performMultiAction = onMarkedPerformMultiAction;
+	if ActionsManager.actionDirect then
+		_fActionDirect = ActionsManager.actionDirect;
+		ActionsManager.actionDirect = onMarkedActionDirect;
+	end
 	-- The receive event fires for every message: delivered ones AND local
 	-- injects via Comm.addChatMessage (SystemMessage, the GM copies of
 	-- turn/effect notices), secret or not — verified in-app on FGU v5.1.13.
@@ -666,6 +674,15 @@ function onMarkedPerformMultiAction(draginfo, rActor, sType, rRolls)
 		end
 	end
 	return _fPerformMultiAction(draginfo, rActor, sType, rRolls);
+end
+
+function onMarkedActionDirect(rActor, sDragType, rRolls, ...)
+	if _tPendingMark then
+		for _, rRoll in ipairs(rRolls or {}) do
+			stampMarkedRoll(rRoll);
+		end
+	end
+	return _fActionDirect(rActor, sDragType, rRolls, ...);
 end
 
 -- Broadcast one result entry for a marked roll; a no-op for unmarked rolls,
