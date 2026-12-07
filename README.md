@@ -18,10 +18,18 @@ their own card, in the spirit of modern VTT chat streams.
   actions as rollable rows. Rolls made from a row report their results back
   onto the card — for everyone at the table, including saves rolled by other
   players.
+- **Buttons on the cards** — a card can offer the next step of the rule it
+  shows, right where the table is looking: apply the stress a roll gave,
+  roll the panic check a critical failure triggered, roll the wounds a hit
+  dealt (with real 3D dice), record them on the sheet, roll a death save.
+  Each button is shown only to who may press it (the GM, the character's
+  owner) and turns into the outcome once pressed, on every copy of the
+  card at the table.
 - **Drag & drop works like native chat** — damage and heal results drag from
-  the card onto a token to apply them; record links dropped into chat become
-  shared link cards; dice, numbers and strings drop onto the card list as
-  they did onto the chat window.
+  the card onto a token to apply them; the total of a plain dice-tray roll
+  drags onto a number field (a stat, a save, Health…) to set it; record
+  links dropped into chat become shared link cards; dice, numbers and
+  strings drop onto the card list as they did onto the chat window.
 - **Speech & story** — talk, emotes, OOC and whispers show as speech bubbles
   with character portraits; story text becomes narration cards. Character
   names link to their sheets (respecting GM-only records).
@@ -31,9 +39,16 @@ their own card, in the spirit of modern VTT chat streams.
   drawn results right on the roll card, and `/help` (or `/commands`) lists
   every chat command — including ones other extensions add.
 - **Card themes** — the GM picks the cards' look under Options → ChatCards →
-  *Card theme* (Parchment, Dark or Dark Terminal, for now) to match the campaign's Fantasy
-  Grounds theme; the whole table sees the same one, and cards already in
-  the chat switch along.
+  *Card theme*: Parchment, Dark, or Dark Terminal (a green-phosphor CRT,
+  down to the GM and "?" avatars), to match the campaign's Fantasy Grounds
+  theme. The whole table sees the same one, and cards already in the chat
+  switch along.
+- **Room for the cards** — where a ruleset draws a slimmer chat frame
+  (Mothership), the cards, scrollbar and chat entry move out to its edges
+  instead of keeping the stock margins.
+- **In the table's language** — a ruleset adapter can word every card in
+  the game's language: with the "Mothership en español" extension, all of
+  Mothership's cards, buttons and notices read in Spanish.
 - **Nothing breaks** — the engine's real chat log stays alive underneath
   (hidden), so `/log` export, secret-roll handling and other extensions keep
   working. Secret rolls and GM-only messages keep their reach.
@@ -46,8 +61,37 @@ ChatCards is built on CoreRPG with per-system adapters:
 | --- | --- |
 | [5E](Docs/DnD5E.md) | Full: dedicated attack/damage/heal/save/check cards, spell cards with action rows, effect origins |
 | [Daggerheart](Docs/Daggerheart.md) | Full: duality action/attack cards (Hope/Fear die tints, tags and crits), reaction, damage, heal and experience cards, effect origins, and ability cards with rollable action rows via a "send to chat" button added to the character sheet |
-| [Mothership](Docs/Mothership.md) | Roll cards with the result on them: checks, saves, rest saves, attacks and `/mother` rolls show their target number and outcome (critical success to critical failure), with stress gained or lost, panic checks triggered and advantage as tags; panic checks show the panic effect; damage rolls show wounds, anti-armor, bleed and crit tags. Applied damage cards with armour outcomes and card buttons for stress, panic checks, wound rolls (recorded as conditions), Broken Armor and a secret death save the GM reveals. With the "Mothership en español" extension every card reads in Spanish |
+| [Mothership](Docs/Mothership.md) | Full: see below. Works with the "Mothership en español" extension, in Spanish |
 | Other CoreRPG-based rulesets | Generic: speech, story, system and table cards, plus a generic card for every dice roll |
+
+### Mothership
+
+- **Roll cards with the result on them** — checks, saves, rest saves,
+  attacks and `/mother` rolls show their target number ("Roll under 37")
+  and outcome, critical success to critical failure; stress gained or lost,
+  panic checks triggered and advantage show as tags. Panic checks show the
+  panic table's effect; damage rolls show wounds, anti-armor, bleed and the
+  wound type.
+- **Stress and panic, from the player's hand** — with the ruleset's
+  automatic stress off, a failed roll's card offers *Add 1 Stress*; a
+  critical failure's offers *Roll Panic Check*, and the button then shows
+  whether the character held or panicked. Either way, a stress card tells
+  the table how much was gained or lost and where the character stands.
+- **Damage that reads like a sentence** — "**Ripley** takes **7 damage**
+  out of 16", with what the armour reduced, blocked or lost as chips. A
+  destroyed armour offers *Apply Broken Armor* (the GM), which takes the
+  NPC's armour off until the effect is removed.
+- **Wounds** — a hit that deals a wound offers *Roll Wound*: the wound
+  table is rolled with 3D dice, on the hit's wound type or one picked from
+  a popup when the attack carries none, and its result gets a card with
+  *Record Wound* to write it into the sheet's conditions.
+- **Death saves, in secret** — when a death save is due, the GM or the
+  character's owner rolls it from the damage card; the GM's dice and card
+  show the result, the players see "???" until the GM reveals it to the
+  character's owner or to everyone.
+- **Tray dice onto a combatant** — a plain dice-tray total dropped on a
+  token or combat tracker entry is applied as damage, armour and wounds
+  included.
 
 Support for another system means writing one adapter script — see
 [COLLABORATING.md](COLLABORATING.md).
