@@ -20,6 +20,11 @@ how Mothership en español finds their tables. Comparisons inside the
 adapter (the Panic Check tag, "Armor destroyed", the panic outcome) go
 through `L` as well, so both languages read the same.
 
+**Chat window.** Mothership's chat frame (`chatbox_ms`) has a 12-14px
+border, so the adapter tightens the chat's content insets
+(`ChatCardsManager.setChatInsets`: 13px left, 15px right, 18px top, 16px
+for the scrollbar) instead of CoreRPG's 28/28/32 and 20.
+
 ## What gets a card
 
 | In game | Card | Notes |

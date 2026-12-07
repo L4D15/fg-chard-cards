@@ -213,8 +213,42 @@ function clearCards()
 	_tCardsById = {};
 end
 
+-- The chat window's content insets. CoreRPG places the content 28px in
+-- from each side and 32px from the top, clearing the thickest stock frame;
+-- a ruleset whose chat frame has a thinner border (Mothership: 12-14px)
+-- can give the cards that room back. t: { nLeft, nRight, nTop } from the
+-- window's edges, and nListRight, the gap the card list leaves for the
+-- scrollbar (20 by default). Any field left out keeps the stock value.
+local _tChatInsets = nil;
+
+function setChatInsets(t)
+	_tChatInsets = t;
+	applyChatInsets();
+end
+
+function applyChatInsets()
+	local w = _cList and _cList.window;
+	local t = _tChatInsets;
+	if not (w and t and w.contentanchor) then
+		return;
+	end
+	if t.nLeft then
+		w.contentanchor.setAnchor("left", nil, "left", "absolute", t.nLeft);
+	end
+	if t.nRight then
+		w.contentanchor.setAnchor("right", nil, "right", "absolute", -t.nRight);
+	end
+	if t.nTop then
+		w.contentanchor.setAnchor("top", nil, "top", "absolute", t.nTop);
+	end
+	if t.nListRight then
+		_cList.setAnchor("right", "contentanchor", "right", "absolute", -t.nListRight);
+	end
+end
+
 function setCardList(cList)
 	_cList = cList;
+	applyChatInsets();
 	if _cList then
 		local tQueued = _tPending;
 		_tPending = {};
