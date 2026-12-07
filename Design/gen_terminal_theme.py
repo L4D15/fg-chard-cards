@@ -22,7 +22,7 @@ Run from the repo root:  python3 Design/gen_terminal_theme.py
 import re
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 REPO = Path(__file__).resolve().parent.parent
 SRC_XML = REPO / "graphics/themes/parchment/theme.xml"
@@ -176,6 +176,33 @@ def speech_bubble():
     return out
 
 
+def gm_badge():
+    """The GM's avatar badge: parchment's gold tile becomes a dark phosphor
+    screen, "GM" lit in VT323 with the cards' soft glow around the letters.
+    Drawn at 44px flush in the card's top-left corner (the avatar frame's
+    box), so its shape is the card's own at that corner: 4px radius and a
+    1px outline in the card's border colour, lying on the card's border
+    along the top and left. Authored at 3x (132px)."""
+    k = 3
+    n = 44 * k
+    big = Image.new("L", (n * SS, n * SS), 0)
+    ImageDraw.Draw(big).rounded_rectangle([0, 0, n * SS - 1, n * SS - 1], radius=RADIUS * k * SS, fill=255)
+    alpha = big.resize((n, n), Image.LANCZOS)
+    out = solid(alpha.size, TAG_NEUTRAL, alpha)
+    edge = ImageChops.subtract(alpha, erode(alpha, k))
+    out.alpha_composite(solid(alpha.size, BORDER, edge))
+
+    font = ImageFont.truetype(str(REPO / VT[0]), 84)
+    text = Image.new("L", alpha.size, 0)
+    d = ImageDraw.Draw(text)
+    l, t, r, b = d.textbbox((0, 0), "GM", font=font)
+    d.text(((n - (r - l)) / 2 - l, (n - (b - t)) / 2 - t), "GM", font=font, fill=255)
+    glow = text.filter(ImageFilter.GaussianBlur(6))
+    out.alpha_composite(solid(alpha.size, PHOSPHOR, scaled(glow, 0.55)))
+    out.alpha_composite(solid(alpha.size, PHOSPHOR, text))
+    return out
+
+
 def build_images():
     return {
         "graphics/frames/cc_card.png": phosphor_frame(CARD_FILL, BORDER, PHOSPHOR),
@@ -189,6 +216,7 @@ def build_images():
         "graphics/frames/cc_tag_negative.png": masked("graphics/frames/cc_tag_negative.png", TAG_NEGATIVE),
         # Opaque in the card's fill outside the avatar's rounded window.
         "graphics/icons/cc_portrait_cover.png": masked("graphics/icons/cc_portrait_cover.png", CARD_FILL),
+        "graphics/icons/cc_portrait_gm.png": gm_badge(),
     }
 
 

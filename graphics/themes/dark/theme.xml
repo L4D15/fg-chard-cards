@@ -68,6 +68,13 @@
 	<!-- Drawn over the avatar to round its corners (token controls cannot
 	     be masked); opaque in the frame colour outside a 4px-radius window -->
 	<icon name="cc_portrait_cover__dark" file="graphics/themes/dark/cc_portrait_cover.png" />
+	<!-- The GM's avatar badge, 132x132, drawn at 44px over the whole
+	     avatar frame box (flush with the card's top-left corner at its 5px
+	     inset) and without the corner cover: its own alpha shapes it. This
+	     tile keeps a transparent 2px margin (6px at 3x), so it sits where
+	     the 40px portraits do; a theme can fill the box to share the
+	     card's corner instead. -->
+	<icon name="cc_portrait_gm__dark" file="graphics/icons/cc_portrait_gm.png" />
 
 	<!-- ===== FONTS ===== -->
 	<!-- Colours set from Lua mirror some of these (link hover restores, the

@@ -124,6 +124,9 @@ local _tClassSkins = {
 -- frame control; its art is opaque in the card's colour, so it follows the
 -- theme too.
 PORTRAIT_COVER_WIDGET = "cccover";
+-- Name of the GM badge widget on the portrait frame control: the badge is
+-- drawn in the theme's colours.
+PORTRAIT_GM_WIDGET = "ccgmbadge";
 
 function onInit()
 	local tValues = {};
@@ -201,6 +204,10 @@ function applyWindow(w)
 		local wCover = w.portraitframe.findWidget(PORTRAIT_COVER_WIDGET);
 		if wCover then
 			wCover.setBitmap(icon("cc_portrait_cover"));
+		end
+		local wBadge = w.portraitframe.findWidget(PORTRAIT_GM_WIDGET);
+		if wBadge then
+			wBadge.setBitmap(icon("cc_portrait_gm"));
 		end
 	end
 end
