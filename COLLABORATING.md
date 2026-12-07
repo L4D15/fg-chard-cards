@@ -363,10 +363,11 @@ This is the cards' own art only; FG's theme is untouched.
   rerun it after changing parchment art, or replace it with drawn art.
 - **The `terminal` theme** ("Dark Terminal", green-phosphor CRT) is drawn
   by `Design/gen_terminal_theme.py`: its frames, pills, portrait cover and
-  GM badge (`cc_portrait_gm`: "GM" lit in VT323 on a dark phosphor tile
-  that fills the avatar frame's 44px box, so it shares the card's
-  top-left corner and border; `setCardPortrait` draws the GM badge there,
-  without the corner cover, in every theme),
+  avatar badges (`cc_portrait_gm` and `cc_portrait_unknown`: "GM" or "?"
+  lit in VT323 on a dark phosphor tile that fills the avatar frame's 44px
+  box, so it shares the card's top-left corner and border;
+  `setCardPortrait` draws the badges there, without the corner cover, in
+  every theme),
   its font table (VT323 for display text, IBM Plex Mono for the rest) and
   `theme.xml`. Its palette and the "= font" entries of its colour table in
   `manager_chatcards_theme.lua` must agree; rerun it after changing parchment

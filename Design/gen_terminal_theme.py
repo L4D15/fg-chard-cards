@@ -176,9 +176,10 @@ def speech_bubble():
     return out
 
 
-def gm_badge():
-    """The GM's avatar badge: parchment's gold tile becomes a dark phosphor
-    screen, "GM" lit in VT323 with the cards' soft glow around the letters.
+def badge(label, size=84):
+    """An avatar badge (the GM's "GM", the unknown sender's "?"):
+    parchment's tile becomes a dark phosphor screen, the label lit in VT323
+    with the cards' soft glow around it.
     Drawn at 44px flush in the card's top-left corner (the avatar frame's
     box), so its shape is the card's own at that corner: 4px radius and a
     1px outline in the card's border colour, lying on the card's border
@@ -192,11 +193,11 @@ def gm_badge():
     edge = ImageChops.subtract(alpha, erode(alpha, k))
     out.alpha_composite(solid(alpha.size, BORDER, edge))
 
-    font = ImageFont.truetype(str(REPO / VT[0]), 84)
+    font = ImageFont.truetype(str(REPO / VT[0]), size)
     text = Image.new("L", alpha.size, 0)
     d = ImageDraw.Draw(text)
-    l, t, r, b = d.textbbox((0, 0), "GM", font=font)
-    d.text(((n - (r - l)) / 2 - l, (n - (b - t)) / 2 - t), "GM", font=font, fill=255)
+    l, t, r, b = d.textbbox((0, 0), label, font=font)
+    d.text(((n - (r - l)) / 2 - l, (n - (b - t)) / 2 - t), label, font=font, fill=255)
     glow = text.filter(ImageFilter.GaussianBlur(6))
     out.alpha_composite(solid(alpha.size, PHOSPHOR, scaled(glow, 0.55)))
     out.alpha_composite(solid(alpha.size, PHOSPHOR, text))
@@ -216,7 +217,8 @@ def build_images():
         "graphics/frames/cc_tag_negative.png": masked("graphics/frames/cc_tag_negative.png", TAG_NEGATIVE),
         # Opaque in the card's fill outside the avatar's rounded window.
         "graphics/icons/cc_portrait_cover.png": masked("graphics/icons/cc_portrait_cover.png", CARD_FILL),
-        "graphics/icons/cc_portrait_gm.png": gm_badge(),
+        "graphics/icons/cc_portrait_gm.png": badge("GM"),
+        "graphics/icons/cc_portrait_unknown.png": badge("?", 116),  # a lone narrow glyph: larger to weigh like "GM"
     }
 
 
