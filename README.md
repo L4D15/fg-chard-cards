@@ -119,3 +119,10 @@ Implementation details — architecture, code conventions, how to add a
 ruleset adapter, restyling — live in [COLLABORATING.md](COLLABORATING.md).
 Design documentation (reference mockup, decision log) lives in
 [`Design/`](Design/README.md).
+
+## License
+
+ChatCards is released under the [MIT License](LICENSE). The bundled fonts
+keep their own licences, included next to them in `graphics/fonts/`: Noto
+Sans (Apache License 2.0), VT323 and IBM Plex Mono (SIL Open Font License
+1.1).

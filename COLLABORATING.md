@@ -389,7 +389,8 @@ All art is placeholder. Regenerate or replace:
 Frame offsets are in bitmap pixels and border bands draw 1:1 — see the
 comments in `graphics/themes/parchment/theme.xml` and
 `graphics/graphics_chatcards.xml` for the geometry each frame must keep.
-Fonts are Noto Sans (copied from CoreRPG, SIL OFL), plus VT323 and IBM Plex
-Mono for the terminal theme (from Google Fonts, SIL OFL; licences next to
-them in `graphics/fonts/OFL-*.txt`); sizes and colors live in
+Fonts are Noto Sans 1.04 (copied from CoreRPG, Apache License 2.0), plus
+VT323 and IBM Plex Mono for the terminal theme (from Google Fonts, SIL OFL);
+each licence sits next to its fonts in `graphics/fonts/`
+(`LICENSE-NotoSans.txt`, `OFL-*.txt`) and ships in the `.ext`; sizes and colors live in
 each theme's `theme.xml` (and the shared ones in `graphics_chatcards.xml`).
