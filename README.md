@@ -50,10 +50,22 @@ Support for another system means writing one adapter script — see
 
 ## Installation
 
-Copy (or clone) this folder into your Fantasy Grounds `extensions/`
-directory and enable **ChatCards** in the campaign's extension list.
+Download `ChatCards.ext` from the
+[latest release](https://github.com/L4D15/fg-chard-cards/releases/latest),
+drop it into your Fantasy Grounds `extensions/` folder and enable
+**ChatCards** in the campaign's extension list.
 
 ## For contributors
+
+Work in a clone **outside** the Fantasy Grounds data folder, and build into it:
+
+```sh
+tools/build.sh               # builds dist/ChatCards.ext and copies it into FG's extensions/
+tools/build.sh --no-deploy   # build only
+```
+
+The target defaults to `~/.smiteworks/fgdata/extensions`; set `FG_EXTENSIONS`
+to point elsewhere (e.g. on Windows/macOS). Release CI runs the same script.
 
 Implementation details — architecture, code conventions, how to add a
 ruleset adapter, restyling — live in [COLLABORATING.md](COLLABORATING.md).
