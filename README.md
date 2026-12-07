@@ -4,8 +4,8 @@ A Fantasy Grounds Unity extension that replaces the chat log with a card-style
 message display — rolls, spells, speech and system messages each rendered as
 their own card, in the spirit of modern VTT chat streams.
 
-> **Status: early development (v0.2).** Playable and actively tested in 5E
-> campaigns, but expect rough edges and visual placeholder art.
+> **Status: early development (v0.3).** Playable and actively tested in 5E,
+> Daggerheart and Mothership campaigns, but expect rough edges and visual placeholder art.
 
 ## What you get
 
@@ -47,7 +47,7 @@ ChatCards is built on CoreRPG with per-system adapters:
 | --- | --- |
 | [5E](Docs/DnD5E.md) | Full: dedicated attack/damage/heal/save/check cards, spell cards with action rows, effect origins |
 | [Daggerheart](Docs/Daggerheart.md) | Full: duality action/attack cards (Hope/Fear die tints, tags and crits), reaction, damage, heal and experience cards, effect origins, and ability cards with rollable action rows via a "send to chat" button added to the character sheet |
-| [Mothership](Docs/Mothership.md) | Roll cards with the result on them: checks, saves, rest saves, attacks and `/mother` rolls show their target number and outcome (critical success to critical failure), with stress gained or lost, panic checks triggered and advantage as tags; panic checks show the panic effect; damage rolls show wounds, anti-armor, bleed and crit tags. Works with the "Mothership en español" extension |
+| [Mothership](Docs/Mothership.md) | Roll cards with the result on them: checks, saves, rest saves, attacks and `/mother` rolls show their target number and outcome (critical success to critical failure), with stress gained or lost, panic checks triggered and advantage as tags; panic checks show the panic effect; damage rolls show wounds, anti-armor, bleed and crit tags. Applied damage cards with armour outcomes and card buttons for stress, panic checks, wound rolls (recorded as conditions), Broken Armor and a secret death save the GM reveals. With the "Mothership en español" extension every card reads in Spanish |
 | Other CoreRPG-based rulesets | Generic: speech, story, system and table cards, plus a generic card for every dice roll |
 
 Support for another system means writing one adapter script — see
