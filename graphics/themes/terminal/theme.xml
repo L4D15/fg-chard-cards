@@ -40,6 +40,12 @@
 		<bitmap file="graphics/themes/terminal/cc_speak_area.png" />
 		<offset>16,10,8,8</offset>
 	</framedef>
+	<!-- Card action button (Design/gen_card_button.py): 24x24, sliced 6px
+	     on each side, drawn by the cc_card_button template. -->
+	<framedef name="cc_card_button__terminal">
+		<bitmap file="graphics/themes/terminal/cc_card_button.png" />
+		<offset>6,6,6,6</offset>
+	</framedef>
 	<!-- Tag pills: one framedef per style, each 28x14. Pill art must be at the
 	     drawn height — a frame's border bands are never scaled, so taller art
 	     just makes a taller pill; Design/fit_pill_art.py converts an export of

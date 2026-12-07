@@ -122,6 +122,143 @@
 	<!-- HP / stress tracker notices (Daggerheart), same sentence shape on
 	     the system card: hit points and stress are bookkeeping, not
 	     economy, so they read as background next to the hope/fear art. -->
+	<!-- Damage or healing applied to an actor (systems whose apply messages
+	     an adapter parses itself: Mothership). The sentence names the target
+	     and the amount in bold, with the remaining notes on lines below it;
+	     armour outcomes stand out as chips under the sentence. -->
+	<windowclass name="chatcard_applied">
+		<frame>cc_system_card</frame>
+		<script file="scripts/chatcard_applied.lua" />
+		<sheetdata>
+			<cc_rich_sentence name="sentence">
+				<anchored height="18">
+					<top offset="8" />
+					<left offset="17" />
+					<right offset="-17" />
+				</anchored>
+			</cc_rich_sentence>
+			<!-- One row under the sentence: chips on the left, the card's
+			     action (an adapter's helper, e.g. "Roll Wound") flush right.
+			     The button is taller than a chip, so chatcard_applied.lua sizes
+			     chippad to centre the chips on it, and rowend to the row's
+			     height; both collapse when the row is empty. -->
+			<genericcontrol name="chippad">
+				<anchored width="1" height="4">
+					<top parent="sentence" anchor="bottom" offset="0" />
+					<left offset="17" />
+				</anchored>
+			</genericcontrol>
+			<cc_chip name="chip1">
+				<anchored>
+					<top parent="chippad" anchor="bottom" offset="0" />
+					<left offset="17" />
+				</anchored>
+			</cc_chip>
+			<cc_chip name="chip2">
+				<anchored>
+					<top parent="chippad" anchor="bottom" offset="0" />
+					<left parent="chip1" anchor="right" offset="6" />
+				</anchored>
+			</cc_chip>
+			<cc_chip name="chip3">
+				<anchored>
+					<top parent="chippad" anchor="bottom" offset="0" />
+					<left parent="chip2" anchor="right" offset="6" />
+				</anchored>
+			</cc_chip>
+			<cc_chip name="chip4">
+				<anchored>
+					<top parent="chippad" anchor="bottom" offset="0" />
+					<left parent="chip3" anchor="right" offset="6" />
+				</anchored>
+			</cc_chip>
+			<!-- Action rows (the card's actions, an adapter's helpers): row 1
+			     shares the chips' row, rows 2 and 3 sit under it. Each row holds
+			     up to two parts stacked leftwards from the right edge
+			     (relation="relative": the first declared is rightmost), e.g. a
+			     note and its button. rowendN spans row N's height (gap
+			     included), 0 when the row is empty; chatcard_applied.lua sizes
+			     them. -->
+			<genericcontrol name="actionanchor1">
+				<anchored width="0" height="0">
+					<top parent="sentence" anchor="bottom" offset="4" />
+					<right offset="-17" />
+				</anchored>
+			</genericcontrol>
+			<cc_card_button name="actionbutton1_2">
+				<anchored height="0" width="0">
+					<top parent="actionanchor1" anchor="top" offset="0" />
+					<right parent="actionanchor1" anchor="left" relation="relative" offset="0" />
+				</anchored>
+			</cc_card_button>
+			<cc_card_button name="actionbutton1_1">
+				<anchored height="0" width="0">
+					<top parent="actionanchor1" anchor="top" offset="0" />
+					<right parent="actionanchor1" anchor="left" relation="relative" offset="-8" />
+				</anchored>
+			</cc_card_button>
+			<genericcontrol name="rowend">
+				<anchored width="1" height="0">
+					<top parent="sentence" anchor="bottom" offset="0" />
+					<left offset="17" />
+				</anchored>
+			</genericcontrol>
+			<genericcontrol name="actionanchor2">
+				<anchored width="0" height="0">
+					<top parent="rowend" anchor="bottom" offset="4" />
+					<right offset="-17" />
+				</anchored>
+			</genericcontrol>
+			<cc_card_button name="actionbutton2_2">
+				<anchored height="0" width="0">
+					<top parent="actionanchor2" anchor="top" offset="0" />
+					<right parent="actionanchor2" anchor="left" relation="relative" offset="0" />
+				</anchored>
+			</cc_card_button>
+			<cc_card_button name="actionbutton2_1">
+				<anchored height="0" width="0">
+					<top parent="actionanchor2" anchor="top" offset="0" />
+					<right parent="actionanchor2" anchor="left" relation="relative" offset="-8" />
+				</anchored>
+			</cc_card_button>
+			<genericcontrol name="rowend2">
+				<anchored width="1" height="0">
+					<top parent="rowend" anchor="bottom" offset="0" />
+					<left offset="17" />
+				</anchored>
+			</genericcontrol>
+			<genericcontrol name="actionanchor3">
+				<anchored width="0" height="0">
+					<top parent="rowend2" anchor="bottom" offset="4" />
+					<right offset="-17" />
+				</anchored>
+			</genericcontrol>
+			<cc_card_button name="actionbutton3_2">
+				<anchored height="0" width="0">
+					<top parent="actionanchor3" anchor="top" offset="0" />
+					<right parent="actionanchor3" anchor="left" relation="relative" offset="0" />
+				</anchored>
+			</cc_card_button>
+			<cc_card_button name="actionbutton3_1">
+				<anchored height="0" width="0">
+					<top parent="actionanchor3" anchor="top" offset="0" />
+					<right parent="actionanchor3" anchor="left" relation="relative" offset="-8" />
+				</anchored>
+			</cc_card_button>
+			<genericcontrol name="rowend3">
+				<anchored width="1" height="0">
+					<top parent="rowend2" anchor="bottom" offset="0" />
+					<left offset="17" />
+				</anchored>
+			</genericcontrol>
+			<!-- Bottom padding: the card art's 5px inset plus an 8px gap, the
+			     same the art leaves above the sentence. -->
+			<genericcontrol name="sizer">
+				<anchored to="rowend3" position="belowleft" height="13" width="1" />
+			</genericcontrol>
+		</sheetdata>
+	</windowclass>
+
 	<windowclass name="chatcard_resource_system">
 		<frame>cc_system_card</frame>
 		<script file="scripts/chatcard_resource.lua" />
@@ -699,10 +836,131 @@
 					<left parent="chip5" anchor="right" offset="6" />
 				</anchored>
 			</cc_chip>
+			<!-- The card's actions (an adapter's helpers, e.g. Mothership's
+			     "Add 1 Stress" and "Roll Panic Check" on a critical failure):
+			     up to two buttons under the chips, flush right against the
+			     result box and filled from the right, so the last action sits
+			     rightmost; each becomes a plain note with how it went. Counted
+			     into the left column's height in updateCardHeight. -->
+			<!-- Right edge of the action row, against the window (not the
+			     result box): 5px card inset + the 110px box + an 8px gap. The
+			     buttons stack leftwards from it (relation="relative"), the
+			     first declared rightmost. -->
+			<genericcontrol name="actionanchor">
+				<anchored width="0" height="0">
+					<top parent="chip1" anchor="bottom" offset="6" />
+					<right offset="-123" />
+				</anchored>
+			</genericcontrol>
+			<cc_card_button name="actionbutton2">
+				<anchored height="0" width="0">
+					<top parent="actionanchor" anchor="top" offset="0" />
+					<right parent="actionanchor" anchor="left" relation="relative" offset="0" />
+				</anchored>
+			</cc_card_button>
+			<cc_card_button name="actionbutton1">
+				<anchored height="0" width="0">
+					<top parent="actionanchor" anchor="top" offset="0" />
+					<right parent="actionanchor" anchor="left" relation="relative" offset="-8" />
+				</anchored>
+			</cc_card_button>
 
 			<genericcontrol name="sizer">
 				<anchored to="chip1" position="belowleft" height="9" width="1" />
 			</genericcontrol>
+		</sheetdata>
+	</windowclass>
+	<!-- Mothership: the wound table to roll on, when the hit that wounded
+	     carried no wound type (an NPC attack with no crit set). Opened by
+	     the applied card's Roll Wound button; the names are the ruleset's
+	     (Mothership en español maps them to its own tables). -->
+	<windowclass name="chatcards_woundpicker">
+		<frame>utilitybox</frame>
+		<placement>
+			<size width="280" height="270" />
+		</placement>
+		<sizelimits>
+			<minimum width="280" height="270" />
+		</sizelimits>
+		<script file="scripts/chatcards_woundpicker.lua" />
+		<sheetdata>
+			<windowtitlebar_utilitybox name="title" />
+			<windowmenubar_utilitybox name="menubar" />
+			<stringcontrol name="prompt">
+				<anchored height="20">
+					<top offset="38" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<font>reference-r</font>
+				<center />
+				<readonly />
+			</stringcontrol>
+			<button_text name="type1">
+				<anchored height="22">
+					<top parent="prompt" anchor="bottom" offset="8" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<state text="Blunt Force" />
+				<script>
+					function onButtonPress()
+						window.pickType(1);
+					end
+				</script>
+			</button_text>
+			<button_text name="type2">
+				<anchored height="22">
+					<top parent="type1" anchor="bottom" offset="8" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<state text="Bleeding" />
+				<script>
+					function onButtonPress()
+						window.pickType(2);
+					end
+				</script>
+			</button_text>
+			<button_text name="type3">
+				<anchored height="22">
+					<top parent="type2" anchor="bottom" offset="8" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<state text="Gunshot" />
+				<script>
+					function onButtonPress()
+						window.pickType(3);
+					end
+				</script>
+			</button_text>
+			<button_text name="type4">
+				<anchored height="22">
+					<top parent="type3" anchor="bottom" offset="8" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<state text="Fire/Explosives" />
+				<script>
+					function onButtonPress()
+						window.pickType(4);
+					end
+				</script>
+			</button_text>
+			<button_text name="type5">
+				<anchored height="22">
+					<top parent="type4" anchor="bottom" offset="8" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<state text="Gore" />
+				<script>
+					function onButtonPress()
+						window.pickType(5);
+					end
+				</script>
+			</button_text>
 		</sheetdata>
 	</windowclass>
 </root>

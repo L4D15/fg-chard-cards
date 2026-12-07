@@ -6,7 +6,8 @@ summary lives in [README.md](README.md); design documentation — reference
 mockup, architecture diagram, decision log — in
 [`Design/`](Design/README.md); and each supported ruleset has a living
 document of what's carded and how its adapter is wired in
-[`Docs/`](Docs/) ([DnD5E](Docs/DnD5E.md), [Daggerheart](Docs/Daggerheart.md)).
+[`Docs/`](Docs/) ([DnD5E](Docs/DnD5E.md), [Daggerheart](Docs/Daggerheart.md),
+[Mothership](Docs/Mothership.md)).
 When an adapter changes, its doc changes with it.
 
 ## Workflow
@@ -61,7 +62,13 @@ commits, commit messages prefixed with the branch name).
   active on every ruleset. Wraps `ActionsManager.resolveAction`: any
   dice-carrying roll whose type no adapter claimed (via
   `registerDedicatedRollTypes`) becomes a generic roll card, and diceless
-  `effect` rolls report into the power card's Effect row. Captures table
+  `effect` rolls report into the power card's Effect row. The original
+  resolve runs with the Comm calls recorded (not consumed): an adapter's
+  `setRollCardBuilder` reads the roll's own messages to fill the generic
+  card (Mothership prints its outcome only there), and the card carries
+  their texts (`sSupersede1..N`) so receivers drop the ones no tag marks
+  as roll output — a tray roll with the modifier stack is just "+25" —
+  whichever of message and card lands first (`supersedeNotices`). Captures table
   rolls (re-registers the `table` result handler and intercepts the Comm
   calls for the duration of `TableManager.onTableRoll`, so the drawn rows
   land inside the roll card instead of as follow-up chat lines). Cards power
@@ -90,6 +97,41 @@ commits, commit messages prefixed with the branch name).
   damage and heal cards, effect origins; no power cards (the system has no
   power-use flow). Details, hook points and ruleset facts:
   [Docs/Daggerheart.md](Docs/Daggerheart.md).
+- **`scripts/chatcard_applied.lua`** (`chatcard_applied`) — damage or
+  healing applied to an actor, for adapters that parse the apply message
+  themselves: a rich sentence (target linked, amount bold), note lines
+  under it and up to four chips, plus an optional action button on a row
+  of its own, flush right — a card action the adapter registered
+  (`ChatCardsManager.registerCardAction`, `{ sLabel, fAvailable, fRun,
+  sDoneLabel, fDone }`; `fAvailable` and `fDone` run on every client, so
+  they decide who sees it). Once pressed, or where `fDone` says it was
+  already taken, the button gives way to `sDoneLabel` as a plain italic
+  note. Built locally from `{ sTarget, sVerb, sAmount, sOf, sNotes, sTags,
+  sAction }` by the adapter's message formatter. The button is the
+  `cc_card_button` template over the themed `cc_card_button` frame
+  (`Design/gen_card_button.py` for parchment; the dark and terminal
+  generators derive theirs), deliberately unlike the tag pills.
+  Roll cards (`chatcard_action`) take actions too: the adapter's roll
+  card builder sets `tExtra.tActions` (specs in play order, `"id"` or
+  `"id:arg"`), `sendRollCard` sends them as `sActions` and mints an
+  `sCardId`, and up to two buttons sit under the chips, flush right
+  against the result box, the last one rightmost. A button waits, unshown,
+  while an earlier action still waits for its press. `fRun` may return
+  the outcome at once (`sDone, sStyle`); otherwise the pressing client
+  shows `sPendingLabel` until `ChatCardsManager.sendCardActionDone(sCardId,
+  sSpec, sText, sStyle, bSecret)` reports it, and every copy applies it in
+  `updateCard` as a note tinted `positive`/`negative`. The registry's
+  functions all take `(tData, sArg)`; `fLabel` words a button from its arg.
+- **`scripts/chatcards_mothership.lua`** (`ChatCardsMothership`) — the
+  Mothership adapter: no dedicated hooks, a roll card builder over the
+  generic cards that reads the ruleset's result messages (outcome, stress,
+  panic), in English or as the "Mothership en español" extension writes
+  them. Its cards speak Spanish alongside Mothership en español: an
+  adapter can translate the generic cards' own words ("Dice Roll",
+  "Modifier", "Result:", the effect sentence) with
+  `ChatCardsManager.setTextTranslator(fn(sText) -> sText or nil)`; the
+  cards read them through `ChatCardsManager.text(s)`. Details:
+  [Docs/Mothership.md](Docs/Mothership.md).
 - **Action-row results** — rolls made from a power card's rows report back
   into that card, on every client. Power cards carry a `sCardId` minted by
   the sender; each client files its copy in `ChatCardsManager`'s id
@@ -147,7 +189,16 @@ commits, commit messages prefixed with the branch name).
   `sChatCardsRedrop`, which survives the drag and the drop's re-resolution,
   so the damage/heal hooks apply it without carding it a second time. The
   result area shows a hand cursor while the card is draggable. Attack and
-  generic roll cards carry no roll data and don't drag.
+  generic roll cards carry no roll data and don't drag, except untyped dice
+  (tray rolls, roll type `dice`): `sendRollCard` marks them `sDragNumber`
+  and their total drags as a plain `number` with the
+  `ChatCardsManager.DICE_DRAG_META` metadata. A number field takes it as
+  its value (CoreRPG's number fields accept number drops); on a CT entry
+  or token it goes to the handler an adapter set with
+  `ChatCardsManager.setDiceDropHandler(fn(rTarget, nTotal, sLabel))`,
+  hooked into `CombatDropManager`'s `number` drag-type callback. Other
+  number drags (the modifier stack) fall through to where they went
+  before; with no handler set nothing is hooked.
 - **Link cards** — a record link dropped onto the card list broadcasts a
   `chatcard_link` to every client (class + record path + name over the card
   OOB), like dropping it into native chat: the class link icon (a
@@ -185,11 +236,15 @@ script (declared in `extension.xml` after `ChatCardsCore`) that, in its
 2. **Claims its roll types**: `ChatCardsCore.registerDedicatedRollTypes(...)`
    for every type it cards through a dedicated hook, so the core
    `resolveAction` wrap doesn't card them again (`"table"` is already
-   claimed by the core's own capture).
+   claimed by the core's own capture). A system whose results only exist
+   as chat text can instead keep the generic cards and fill them with
+   `ChatCardsCore.setRollCardBuilder` (see the Mothership adapter).
 3. **Registers the system's vocabulary** with the manager: extra roll tags
    whose text messages should be skipped (`registerRollTags`), apply labels
    a card already reports (`registerRedundantApplies`), and apply labels
-   that become banners (`registerApplyBanners`).
+   that become banners (`registerApplyBanners`). System messages none of
+   these fit (no bracketed label to classify by) can be carded by a
+   formatter of the adapter's own (`registerMessageFormatter`).
 4. **Sets the power record class** (`ChatCardsCore.setPowerRecordClass`) if
    the system has one, so power-card titles link to it.
 5. **Hooks the system's resolve points** and broadcasts cards with

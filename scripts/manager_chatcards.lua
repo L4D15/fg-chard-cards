@@ -181,6 +181,25 @@ function isRuleset(sName)
 	return sCurrent:lower() == tostring(sName or ""):lower();
 end
 
+-- The cards' own words ("Dice Roll", "Modifier", "Result:") in the
+-- table's language: an adapter whose game plays in another language sets
+-- a translator (fn(sText) -> sText or nil to keep it).
+local _fTranslator = nil;
+
+function setTextTranslator(f)
+	_fTranslator = f;
+end
+
+function text(s)
+	if _fTranslator then
+		local bOk, sOut = pcall(_fTranslator, s);
+		if bOk and (type(sOut) == "string") and (sOut ~= "") then
+			return sOut;
+		end
+	end
+	return s;
+end
+
 function processClear()
 	clearCards();
 end
@@ -335,12 +354,17 @@ end
 
 -- Secret cards go to the GM only (target ""); everything else is broadcast
 -- to every client, the sender included (no target).
-function sendCardOOB(tFields, bSecret)
+-- tUsers (optional): only these users get it (a list of usernames).
+function sendCardOOB(tFields, bSecret, tUsers)
 	local msgOOB = { type = OOB_MSGTYPE_CHATCARD };
 	for k, v in pairs(tFields) do
 		msgOOB[k] = tostring(v);
 	end
-	if bSecret then
+	if type(tUsers) == "table" then
+		if #tUsers > 0 then
+			Comm.deliverOOBMessage(msgOOB, tUsers);
+		end
+	elseif bSecret then
 		Comm.deliverOOBMessage(msgOOB, "");
 	else
 		Comm.deliverOOBMessage(msgOOB);
@@ -364,19 +388,80 @@ function registerCardClass(sCardType, sClass)
 end
 
 function handleCardOOB(msgOOB)
+	supersedeNotices(msgOOB);
 	addCard(_tCardClasses[msgOOB.sCardType or ""] or "chatcard_action", msgOOB);
+end
+
+-- ===== Superseded messages =====
+-- A roll card can name the chat messages its roll sent (sSupersede1..N,
+-- see ChatCardsCore.onResolveAction) when nothing in their text marks them
+-- as roll output: a tray roll with the modifier stack applied is just
+-- "+25". The message and the card travel separately and either may land
+-- first, so a card closes the matching notice already shown, and the texts
+-- it did not find wait in a short list for the message to arrive.
+local SUPERSEDE_LOOKBACK = 8;
+local MAX_PENDING_SUPERSEDES = 20;
+local _tPendingSupersedes = {};
+
+function supersedeNotices(msgOOB)
+	local i = 1;
+	while msgOOB["sSupersede" .. i] do
+		local sText = msgOOB["sSupersede" .. i];
+		-- Texts the receive path drops anyway never become notices, so
+		-- they must not wait in the pending list either.
+		local bDropped = isRollTagged(sText) or matchesSkipPattern(sText);
+		if (sText ~= "") and not bDropped and not closeRecentNotice(sText) then
+			table.insert(_tPendingSupersedes, sText);
+			if #_tPendingSupersedes > MAX_PENDING_SUPERSEDES then
+				table.remove(_tPendingSupersedes, 1);
+			end
+		end
+		i = i + 1;
+	end
+end
+
+function closeRecentNotice(sText)
+	if not _cList then
+		return false;
+	end
+	local tWindows = _cList.getWindows();
+	for j = #tWindows, math.max(1, #tWindows - SUPERSEDE_LOOKBACK + 1), -1 do
+		local w = tWindows[j];
+		if (w.getClass() == "chatcard_notice") and w.text and (w.text.getValue() == sText) then
+			w.close();
+			return true;
+		end
+	end
+	return false;
+end
+
+-- A message whose card arrived first: consumed, so a later identical
+-- message (the same roll made again) is shown until its own card says so.
+function takePendingSupersede(sText)
+	for i, s in ipairs(_tPendingSupersedes) do
+		if s == sText then
+			table.remove(_tPendingSupersedes, i);
+			return true;
+		end
+	end
+	return false;
 end
 
 -- In-place update of an addressable card (a prompt turning into its
 -- resolved notice): every client holding a copy under the id re-points it
 -- through the card's updateCard. Same secret routing as the cards; clients
 -- that never saw the card simply have no window filed under the id.
-function sendCardUpdateOOB(tFields, bSecret)
+-- tUsers (optional): exactly these users (e.g. the players only).
+function sendCardUpdateOOB(tFields, bSecret, tUsers)
 	local msgOOB = { type = OOB_MSGTYPE_CARDUPDATE };
 	for k, v in pairs(tFields) do
 		msgOOB[k] = tostring(v);
 	end
-	if bSecret then
+	if type(tUsers) == "table" then
+		if #tUsers > 0 then
+			Comm.deliverOOBMessage(msgOOB, tUsers);
+		end
+	elseif bSecret then
 		Comm.deliverOOBMessage(msgOOB, "");
 	else
 		Comm.deliverOOBMessage(msgOOB);
@@ -466,6 +551,15 @@ end
 function nextVolleyId()
 	_nNextVolley = _nNextVolley + 1;
 	return getUserSlug() .. "-" .. _nNextVolley;
+end
+
+-- An action started outside the card (Mothership's wound type picker):
+-- the card shows the action as pending until its outcome arrives.
+function setCardActionPending(sCardId, sSpec)
+	local w = _tCardsById[sCardId or ""];
+	if w and w.setActionPending then
+		w.setActionPending(sSpec);
+	end
 end
 
 function unregisterCard(sCardId)
@@ -701,19 +795,23 @@ function sendRollCard(rSource, rRoll, tExtra)
 
 	tExtra = tExtra or {};
 	local sTitle = tExtra.sTitle or cleanRollText(rRoll.sDesc or "");
-	if sTitle == "" then
-		sTitle = "Dice Roll";
+	-- A tray roll's desc is just the modifier stack's when it had no label
+	-- ("+25"): the modifier line below already says that.
+	if (sTitle == "") or sTitle:match("^[%+%-]%d+$") then
+		sTitle = text("Dice Roll");
 	end
 
 	-- Without an itemized breakdown from the hook, fall back to a single
 	-- modifier line named after the roll source ("Dexterity +3") — the dice
 	-- row no longer carries the bonus.
+	-- bNoModLine: the system folds modifiers elsewhere (Mothership moves
+	-- the target number), so a modifier line would mislead.
 	local sLine1 = tExtra.sLine1 or "";
 	local sMods = tExtra.sMods or "";
-	if (sMods == "") and (sLine1 == "") then
+	if (sMods == "") and (sLine1 == "") and not tExtra.bNoModLine then
 		local sMod = formatMod(rRoll.nMod);
 		if sMod ~= "" then
-			sLine1 = (sTitle:match(":%s*(.+)$") or "Modifier") .. " " .. sMod;
+			sLine1 = (sTitle:match(":%s*(.+)$") or text("Modifier")) .. " " .. sMod;
 		end
 	end
 
@@ -727,6 +825,7 @@ function sendRollCard(rSource, rRoll, tExtra)
 		sFormula = buildDiceFormula(rRoll.aDice, rRoll.nMod or 0),
 		sDice = encodeDiceResults(rRoll.aDice),
 		sLine1 = sLine1,
+		sLine2 = tExtra.sLine2 or "",
 		sMods = sMods,
 		sTotal = tostring(rRoll.nTotal or ActionsManager.total(rRoll)),
 		sOutcome = tExtra.sOutcome or "",
@@ -735,6 +834,44 @@ function sendRollCard(rSource, rRoll, tExtra)
 		sIsGM = (not rActor and Session.IsHost) and "1" or "",
 		sTags = buildTags("roll", { rSource = rSource, rRoll = rRoll, sTitle = sTitle }),
 	};
+	-- Tags only the hook knows about (read from the roll's own messages),
+	-- after the providers'.
+	if tExtra.tTags and (#tExtra.tTags > 0) then
+		local sExtraTags = encodeTags(tExtra.tTags);
+		if tFields.sTags == "" then
+			tFields.sTags = sExtraTags;
+		elseif sExtraTags ~= "" then
+			tFields.sTags = tFields.sTags .. ";" .. sExtraTags;
+		end
+	end
+	-- A draggable result (a damage roll to drop on a token): the roll as
+	-- the action card rebuilds it at drag start (see its buildDragRoll).
+	if (tExtra.sRollType or "") ~= "" then
+		tFields.sRollType = tExtra.sRollType;
+		tFields.sRollDesc = tExtra.sRollDesc or "";
+		tFields.sRollMod = tostring(tExtra.nRollMod or 0);
+	elseif (rRoll.sType or "") == "dice" then
+		-- Untyped dice (the desktop tray): the total drags off as a plain
+		-- number, which any number field takes as its value and a
+		-- combatant takes as an adapter decides (see setDiceDropHandler).
+		tFields.sDragNumber = "1";
+	end
+	-- Card actions the adapter offers on this roll, in order (Mothership's
+	-- stress and panic check after a critical failure): the card gets an
+	-- id, so an action's outcome can be reported back into every copy
+	-- (sendCardActionDone).
+	local tActions = tExtra.tActions or {};
+	if ((tExtra.sAction or "") ~= "") and (#tActions == 0) then
+		tActions = { tExtra.sAction };
+	end
+	if #tActions > 0 then
+		tFields.sActions = table.concat(tActions, ";");
+		tFields.sCardId = nextCardId();
+	end
+	-- The chat messages this card replaces (see supersedeNotices).
+	for i, sText in ipairs(tExtra.tSupersedes or {}) do
+		tFields["sSupersede" .. i] = sText;
+	end
 	-- What the roll resolved into (a table roll's drawn rows): indexed flat
 	-- fields, since OOB payloads carry no nesting. The card reads sResultN
 	-- until the first missing index.
@@ -744,11 +881,6 @@ function sendRollCard(rSource, rRoll, tExtra)
 		tFields["sResultRecord" .. i] = tResult.sRecord or "";
 	end
 	sendCardOOB(tFields, isRollSecret(rRoll));
-end
-
--- Types without a dedicated hook (basic tray dice, initiative, ...).
-function sendGenericRollCard(rSource, rRoll)
-	sendRollCard(rSource, rRoll, nil);
 end
 
 -- Player label for a speech card. Chat messages carry no username, so the
@@ -857,6 +989,130 @@ function registerSkipPatterns(tPatterns)
 	end
 end
 
+-- Card actions: a button an adapter offers on a card it builds (the
+-- applied card's "Apply Broken Armor", the roll card's "Add 1 Stress" and
+-- "Roll Panic Check"). A card names its actions by spec: the id, or
+-- "id:arg" when one action takes a parameter (Mothership's stress amount,
+-- "mothership_stress:+1"). The registered table, by id:
+--   sLabel / fLabel(tData, sArg)   the button's text
+--   fAvailable(tData, sArg)        runs on every client that draws the
+--                                  card, so it decides who sees the button
+--   fRun(tData, sArg)              the press; may return sDone, sStyle when
+--                                  the outcome is known at once, or false
+--                                  when nothing happened yet (it asked for
+--                                  something first: the button stays)
+--   sDoneLabel / fDone(tData, sArg) the note shown once the action was
+--                                  taken (pressed, or fDone: a later card
+--                                  for the same target)
+--   sPendingLabel                  shown on the pressing client while an
+--                                  outcome that comes later (a roll) is on
+--                                  its way; sendCardActionDone brings it
+--                                  into every copy of the card.
+local _tCardActions = {};
+
+function registerCardAction(sId, tAction)
+	if ((sId or "") ~= "") and (type(tAction) == "table") then
+		_tCardActions[sId] = tAction;
+	end
+end
+
+local function resolveCardAction(sSpec)
+	local sId, sArg = (sSpec or ""):match("^([^:]*):?(.*)$");
+	return _tCardActions[sId or ""], sArg or "";
+end
+
+local function callCardAction(fn, tData, sArg)
+	if not fn then
+		return nil;
+	end
+	local bOK, vResult, vResult2 = pcall(fn, tData, sArg);
+	if not bOK then
+		Debug.console("ChatCardsManager card action: ", vResult);
+		return nil;
+	end
+	return vResult, vResult2;
+end
+
+function isCardActionAvailable(sSpec, tData)
+	local tAction, sArg = resolveCardAction(sSpec);
+	return tAction and callCardAction(tAction.fAvailable, tData, sArg) and true or false;
+end
+
+function isCardActionDone(sSpec, tData)
+	local tAction, sArg = resolveCardAction(sSpec);
+	return tAction and callCardAction(tAction.fDone, tData, sArg) and true or false;
+end
+
+function getCardActionLabel(sSpec, tData)
+	local tAction, sArg = resolveCardAction(sSpec);
+	if not tAction then
+		return "";
+	end
+	return callCardAction(tAction.fLabel, tData, sArg) or tAction.sLabel or "";
+end
+
+function getCardActionDoneLabel(sSpec)
+	local tAction = resolveCardAction(sSpec);
+	return (tAction or {}).sDoneLabel or "";
+end
+
+function getCardActionPendingLabel(sSpec)
+	local tAction = resolveCardAction(sSpec);
+	tAction = tAction or {};
+	return tAction.sPendingLabel or tAction.sDoneLabel or "";
+end
+
+function runCardAction(sSpec, tData)
+	local tAction, sArg = resolveCardAction(sSpec);
+	if not tAction then
+		return nil;
+	end
+	return callCardAction(tAction.fRun, tData, sArg);
+end
+
+-- The outcome of a card's action, into every client's copy of the card
+-- (by the sCardId sendRollCard minted): sText as the note for the action
+-- sSpec, tinted with the card theme colour sStyle ("positive"/"negative",
+-- optional). Secret goes to the GM only, like the card it answers.
+function sendCardActionDone(sCardId, sSpec, sText, sStyle, bSecret, tUsers)
+	if ((sCardId or "") == "") or ((sText or "") == "") then
+		return;
+	end
+	sendCardUpdateOOB({
+		sCardId = sCardId,
+		sActionKey = sSpec or "",
+		sActionDone = sText,
+		sActionStyle = sStyle or "",
+	}, bSecret, tUsers);
+end
+
+-- System messages an adapter turns into cards itself, when they fit none
+-- of the tables above (Mothership's "Damage [16] -> [to X] [ARMOR
+-- DESTROYED]" opens with no bracketed label). fn(msg, sText) returns true
+-- when it carded (or deliberately dropped) the message. Never consulted for
+-- speech-mode messages.
+local _tMessageFormatters = {};
+
+function registerMessageFormatter(fn)
+	if type(fn) == "function" then
+		table.insert(_tMessageFormatters, fn);
+	end
+end
+
+function isRollTagged(sText)
+	local sTag = (sText or ""):match("^%[(%u+)");
+	return (sTag and _tRollTags[sTag]) and true or false;
+end
+
+function matchesSkipPattern(sText)
+	for _, sPattern in ipairs(_tSkipPatterns) do
+		if (sText or ""):match(sPattern) then
+			return true;
+		end
+	end
+	return false;
+end
+
 function onReceiveMessage(msg)
 	if not msg then
 		return;
@@ -873,17 +1129,11 @@ function onReceiveMessage(msg)
 		return;
 	end
 
-	local sTag = sText:match("^%[(%u+)");
-	if sTag and _tRollTags[sTag] then
+	if isRollTagged(sText) then
 		return;
 	end
-
-	if not _tSpeechModes[msg.mode or ""] then
-		for _, sPattern in ipairs(_tSkipPatterns) do
-			if sText:match(sPattern) then
-				return;
-			end
-		end
+	if not _tSpeechModes[msg.mode or ""] and matchesSkipPattern(sText) then
+		return;
 	end
 
 	-- Apply-result messages from ActionCore.applyMessage use mixed-case labels
@@ -931,6 +1181,12 @@ function onReceiveMessage(msg)
 		return;
 	end
 
+	for _, fn in ipairs(_tMessageFormatters) do
+		if fn(msg, sText) then
+			return;
+		end
+	end
+
 	-- Turn, round and effect notices are rewritten into plain sentences on a
 	-- system card (background, no icon); everything else keeps the raw text.
 	local sNoticeClass, tNotice = formatSystemNotice(sText);
@@ -942,7 +1198,7 @@ function onReceiveMessage(msg)
 	-- Everything left is engine/ruleset chatter (unrecognized system
 	-- messages, module loads, ...): a frameless notice, keeping whatever
 	-- icon the message carries.
-	if sText ~= "" then
+	if (sText ~= "") and not takePendingSupersede(sText) then
 		addNoticeCard(sText, getMessageIcon(msg));
 	end
 end
@@ -1001,7 +1257,7 @@ function formatTurnNotice(sText)
 	if (sTag ~= Interface.getString("combat_tag_turn")) or (sName == "") then
 		return nil;
 	end
-	return string.format("Turn advanced. Is %s turn", sName) .. sRest;
+	return string.format(text("Turn advanced. Is %s turn"), sName) .. sRest;
 end
 
 -- The effect-applied notice, from EffectManager.onEffectAddNotify:
@@ -1032,7 +1288,7 @@ function parseEffectNotice(sText)
 		sName = sPower;
 		sLogic = sEffect;
 	elseif sName == "" then
-		sName = "Unknown effect";
+		sName = text("Unknown effect");
 	end
 	return {
 		sName = sName,
@@ -1683,4 +1939,58 @@ function setCardPortrait(cIcon, cToken, cFrame, t)
 		x = PORTRAIT_SIZE / 2, y = PORTRAIT_SIZE / 2,
 		w = PORTRAIT_SIZE, h = PORTRAIT_SIZE,
 	});
+end
+
+--
+--	UNTYPED DICE DROPPED ON A COMBATANT
+--
+
+-- A tray roll's card drags its total as a "number" (chatcard_action's
+-- onResultDrag), tagged with this metadata key so it can be told from any
+-- other number drag (the modifier stack's, a sheet field's).
+DICE_DRAG_META = "chatcards_dice";
+
+local _fDiceDrop = nil;
+local _fPrevNumberDrop = nil;
+
+-- fn(rTarget, nTotal, sLabel): what a tray roll's total means dropped on a
+-- CT entry or its token (Mothership: damage). Number fields need no
+-- handler: CoreRPG's take a number drop as their value. The adapter owns
+-- the meaning, so without one the drop does what it always did.
+function setDiceDropHandler(fn)
+	if (type(fn) ~= "function") or not CombatDropManager
+			or not CombatDropManager.setDragTypeDropCallback then
+		return;
+	end
+	if not _fDiceDrop then
+		if CombatDropManager.getDragTypeDropCallback then
+			_fPrevNumberDrop = CombatDropManager.getDragTypeDropCallback("number");
+		end
+		CombatDropManager.setDragTypeDropCallback("number", onCombatantNumberDrop);
+	end
+	_fDiceDrop = fn;
+end
+
+function isDiceDrag(draginfo)
+	return draginfo.getMetaData and (draginfo.getMetaData(DICE_DRAG_META) == "1") or false;
+end
+
+-- CombatDropManager's per-drag-type seam. Any other number drag goes on
+-- to where handleAnyDrop would have sent it without this callback: a
+-- previous "number" callback, else the action drop.
+function onCombatantNumberDrop(tCustom)
+	local draginfo = tCustom.draginfo;
+	if _fDiceDrop and isDiceDrag(draginfo) then
+		local rTarget = ActorManager.resolveActor(tCustom.sTargetPath);
+		if rTarget then
+			_fDiceDrop(rTarget, draginfo.getNumberData() or 0, draginfo.getDescription() or "");
+			return true;
+		end
+		return false;
+	end
+	if _fPrevNumberDrop then
+		return _fPrevNumberDrop(tCustom);
+	end
+	local _, bReturn = CombatDropManager.handleActionDropEvent(draginfo, tCustom.sTargetPath);
+	return bReturn;
 end

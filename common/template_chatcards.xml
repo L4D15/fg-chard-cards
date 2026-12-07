@@ -52,6 +52,90 @@
 		</genericcontrol>
 	</template>
 
+	<!-- A card's action button (an adapter's helper, see
+	     ChatCardsManager.registerCardAction): a square-cornered tile in its
+	     own art, bold label, 12px of padding each side and 5px above and
+	     below, so it never reads as a tag pill. setLabel(sText) shows it as
+	     the button, setLabel(sText, true[, sColor]) as the plain italic
+	     note that replaces it once done (sColor: a card theme colour token,
+	     e.g. "positive"/"negative" for an outcome), setLabel("") collapses
+	     it. A release on the
+	     button goes to the window's onActionClicked(sName). Anchor it by
+	     its top and right: it sizes itself to the label. Returns the
+	     height it took. -->
+	<template name="cc_card_button">
+		<genericcontrol>
+			<anchored height="0" width="0" />
+			<script>
+				local LABEL_WIDGET = "cclabel";
+				local PAD_X = 12;
+				local PAD_Y = 5;
+				local _bButton = false;
+				function setLabel(sText, bDone, sColor)
+					-- Recreated each time: the theme's font may have changed.
+					local wOld = findWidget(LABEL_WIDGET);
+					if wOld then
+						wOld.destroy();
+					end
+					_bButton = false;
+					setHoverCursor("arrow");
+					if (sText or "") == "" then
+						setFrame(nil);
+						setVisible(false);
+						setAnchoredHeight(0);
+						setAnchoredWidth(0);
+						return 0;
+					end
+					local sFont = ChatCardsTheme.font(bDone and "cc_foldtoggle" or "cc_bodybold");
+					local wLabel = addTextWidget({
+						name = LABEL_WIDGET, font = sFont, text = sText, position = "center",
+					});
+					local nW, nH = 0, 0;
+					if wLabel then
+						if bDone and ((sColor or "") ~= "") then
+							wLabel.setColor(ChatCardsTheme.color(sColor));
+						end
+						nW, nH = wLabel.getSize();
+					end
+					nW = math.max(nW or 0, 24);
+					nH = math.max(nH or 0, 14);
+					local nWidth, nHeight;
+					if bDone then
+						setFrame(nil);
+						nWidth, nHeight = nW, nH;
+					else
+						setFrame(ChatCardsTheme.frame("cc_card_button"));
+						setHoverCursor("hand");
+						_bButton = true;
+						nWidth, nHeight = nW + (2 * PAD_X), nH + (2 * PAD_Y);
+					end
+					setAnchoredWidth(nWidth);
+					setAnchoredHeight(nHeight);
+					setVisible(true);
+					return nHeight;
+				end
+				-- Where the button landed is only known after layout: a card that
+				-- sizes itself around it re-measures then.
+				function onFirstLayout()
+					if window.onActionLayout then
+						window.onActionLayout();
+					end
+				end
+				function onClickDown()
+					if _bButton then
+						return true;
+					end
+				end
+				function onClickRelease()
+					if _bButton and window.onActionClicked then
+						window.onActionClicked(getName());
+						return true;
+					end
+				end
+			</script>
+		</genericcontrol>
+	</template>
+
 	<!-- A rich-text sentence (mixed bold/regular words, drawn by
 	     ChatCardsManager.setRichText from the window's getSentenceSegments,
 	     via a renderSentence the window must define). The layout events

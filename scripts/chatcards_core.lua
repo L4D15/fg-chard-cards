@@ -122,8 +122,71 @@ function onInit()
 	end
 end
 
+-- Generic roll cards: what the card says beyond the dice. A system adapter
+-- that cards its rolls through this generic path (rather than dedicated
+-- hooks) registers a builder that reads the roll AND the chat messages its
+-- result handler sent — systems that print the outcome only into the
+-- message text (Mothership's "[CHECK vs 37] Strength [FAILURE]\n[+1
+-- STRESS]") have nowhere else to read it from. fn(rSource, rTarget, rRoll,
+-- tMessages) returns sendRollCard's tExtra, or nil for the default card.
+local _fRollCardBuilder = nil;
+
+function setRollCardBuilder(fn)
+	_fRollCardBuilder = fn;
+end
+
+-- Messages sent while a roll resolves, recorded (not consumed) so the card
+-- can read them and supersede them in chat. A stack: a handler may resolve
+-- another roll synchronously (table cascades do).
+local _tResolveFrames = {};
+local _fResolveDeliver = nil;
+local _fResolveAdd = nil;
+
+local function recordResolveMessage(msg)
+	local tFrame = _tResolveFrames[#_tResolveFrames];
+	if tFrame and (type(msg) == "table") then
+		table.insert(tFrame, msg);
+	end
+end
+
+function onResolveDeliver(msg, ...)
+	recordResolveMessage(msg);
+	return _fResolveDeliver(msg, ...);
+end
+
+function onResolveAdd(msg, ...)
+	recordResolveMessage(msg);
+	return _fResolveAdd(msg, ...);
+end
+
+-- Runs the original resolve with the recorder in place and returns what it
+-- recorded. The table capture (onTableRoll) installs its own interceptors
+-- INSIDE this one and restores them to the recorder, so the two nest.
+local function resolveRecording(rSource, rTarget, rRoll)
+	local tFrame = {};
+	table.insert(_tResolveFrames, tFrame);
+	if #_tResolveFrames == 1 then
+		_fResolveDeliver = Comm.deliverChatMessage;
+		Comm.deliverChatMessage = onResolveDeliver;
+		_fResolveAdd = Comm.addChatMessage;
+		Comm.addChatMessage = onResolveAdd;
+	end
+	local bOK, vError = pcall(_fResolveAction, rSource, rTarget, rRoll);
+	table.remove(_tResolveFrames);
+	if #_tResolveFrames == 0 then
+		Comm.deliverChatMessage = _fResolveDeliver;
+		Comm.addChatMessage = _fResolveAdd;
+	end
+	-- The ruleset's own errors surface as they would without the wrap,
+	-- once the Comm functions are restored.
+	if not bOK then
+		error(vError, 0);
+	end
+	return tFrame;
+end
+
 function onResolveAction(rSource, rTarget, rRoll)
-	_fResolveAction(rSource, rTarget, rRoll);
+	local tMessages = resolveRecording(rSource, rTarget, rRoll);
 
 	-- Effects apply through a diceless roll; a power card's Effect row
 	-- reports from its resolution, which covers the click (resolves
@@ -140,7 +203,38 @@ function onResolveAction(rSource, rTarget, rRoll)
 	if #(rRoll.aDice or {}) == 0 then
 		return;
 	end
-	ChatCardsManager.sendGenericRollCard(rSource, rRoll);
+	-- A result dragged off a card and dropped on a token resolves again
+	-- (that is what applies it), but it was carded when it was rolled.
+	if rRoll.sChatCardsRedrop then
+		return;
+	end
+	local tExtra = nil;
+	if _fRollCardBuilder then
+		local bOK, vResult = pcall(_fRollCardBuilder, rSource, rTarget, rRoll, tMessages);
+		if bOK then
+			tExtra = vResult;
+		else
+			Debug.console("ChatCardsCore roll card builder: ", vResult);
+		end
+	end
+	tExtra = tExtra or {};
+	-- The roll's own messages carry no tag receivers could drop them by
+	-- when the roll has no bracketed description (a tray roll with the
+	-- modifier stack applied reads just "+25"): the card names them, and
+	-- receivers drop them as it arrives (see supersedeNotices).
+	tExtra.tSupersedes = {};
+	for _, msg in ipairs(tMessages) do
+		table.insert(tExtra.tSupersedes, msg.text or "");
+	end
+	ChatCardsManager.sendRollCard(rSource, rRoll, tExtra);
+	-- Cards the builder wants after the roll's own (Mothership's stress
+	-- card for a change the ruleset already made), so they read in order.
+	if type(tExtra.fAfterCard) == "function" then
+		local bOK, vError = pcall(tExtra.fAfterCard);
+		if not bOK then
+			Debug.console("ChatCardsCore roll card follow-up: ", vError);
+		end
+	end
 end
 
 --

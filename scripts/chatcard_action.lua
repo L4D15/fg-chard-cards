@@ -30,6 +30,7 @@ local DIE_WIDGET = "ccdie";
 -- hand when the card closes.
 function onClose()
 	ChatCardsManager.releaseControlState(name, results);
+	ChatCardsManager.unregisterCard((_tData or {}).sCardId);
 end
 
 -- The rolled result drags back out of the result box, like a rolled entry in
@@ -37,6 +38,9 @@ end
 -- roll cards), so those simply don't drag.
 local _tDragRoll = nil;
 local _sDragActorNode = "";
+-- An untyped dice card (tray roll): its total drags as a plain number.
+local _nDragNumber = nil;
+local _sDragLabel = "";
 
 -- Pieces of the card-height computation (see updateCardHeight): the results
 -- render at the card's current width, so their height — and with it the card
@@ -53,7 +57,12 @@ function setData(t)
 	_tData = t;
 	_tDragRoll = buildDragRoll(t);
 	_sDragActorNode = t.sActorNode or "";
-	setResultCursor(_tDragRoll and "hand" or "arrow");
+	_nDragNumber = nil;
+	if not _tDragRoll and (t.sDragNumber == "1") then
+		_nDragNumber = tonumber(t.sTotal or "");
+	end
+	_sDragLabel = t.sTitle or "";
+	setResultCursor((_tDragRoll or _nDragNumber) and "hand" or "arrow");
 	name.setValue(t.sName or "");
 	ChatCardsManager.setActorNameLink(name, t.sActorNode);
 	subtitle.setValue(t.sSub or "");
@@ -87,10 +96,156 @@ function setData(t)
 
 	-- Renders the results (if any) and sets the card heights either way; the
 	-- first layout re-renders at the card's real width.
+	renderAction();
+
 	_tResults = decodeResults(t);
 	_nResultsHeight = 0;
 	_nRenderedWidth = nil;
 	renderSentence();
+end
+
+--
+-- CARD ACTIONS (an adapter's helper buttons, ChatCardsManager.registerCardAction)
+--
+
+-- Height the action row takes under the chips (6px gap + the tallest
+-- button or note), 0 when the card shows none.
+local ACTION_GAP = 6;
+-- Space kept between the action row and the card's bottom edge (inside
+-- the art's 5px inset).
+local ACTION_BOTTOM_PAD = 8;
+local _nActionHeight = 0;
+-- Per action spec ("id" or "id:arg"): { sDone, sStyle } once done (here or
+-- reported by updateCard), bPending while its outcome is on the way.
+local _tActionState = {};
+
+-- The card's action specs, in order (sActions "a;b"; a lone sAction too).
+local function getActionSpecs()
+	local tSpecs = {};
+	local sList = (_tData and (_tData.sActions or _tData.sAction)) or "";
+	for sSpec in sList:gmatch("[^;]+") do
+		table.insert(tSpecs, sSpec);
+	end
+	return tSpecs;
+end
+
+-- What one action shows: "button", "pending", "done" (with its text and
+-- colour) or nil (not for this client).
+local function getActionState(sSpec)
+	local tState = _tActionState[sSpec] or {};
+	if (tState.sDone or "") ~= "" then
+		return "done", tState.sDone, tState.sStyle;
+	end
+	if tState.bPending then
+		return "pending", ChatCardsManager.getCardActionPendingLabel(sSpec, _tData);
+	end
+	if ChatCardsManager.isCardActionDone(sSpec, _tData) then
+		return "done", ChatCardsManager.getCardActionDoneLabel(sSpec, _tData);
+	end
+	if ChatCardsManager.isCardActionAvailable(sSpec, _tData) then
+		return "button", ChatCardsManager.getCardActionLabel(sSpec, _tData);
+	end
+	return nil;
+end
+
+-- Actions run in order (stress before the panic check it feeds): a button
+-- waits, unshown, while an earlier action of the card still waits for its
+-- press. Shown right-aligned, the last one rightmost.
+local _tSlotSpecs = {};
+
+function renderAction()
+	local tShown = {};
+	local bWaiting = false;
+	for _, sSpec in ipairs(getActionSpecs()) do
+		local sState, sText, sColor = getActionState(sSpec);
+		if sState and not (bWaiting and (sState == "button")) then
+			table.insert(tShown, { sSpec = sSpec, sState = sState, sText = sText, sColor = sColor });
+		end
+		if (sState == "button") or (sState == "pending") then
+			bWaiting = true;
+		end
+	end
+	while #tShown > 2 do
+		table.remove(tShown, 1);
+	end
+	local tSlots = { actionbutton1, actionbutton2 };
+	_tSlotSpecs = {};
+	local nMax = 0;
+	for i = 2, 1, -1 do
+		local tAction = tShown[#tShown - (2 - i)];
+		local nHeight = 0;
+		if tAction then
+			_tSlotSpecs[i] = tAction.sSpec;
+			if tAction.sState == "button" then
+				nHeight = tSlots[i].setLabel(tAction.sText);
+			else
+				nHeight = tSlots[i].setLabel(tAction.sText, true, tAction.sColor);
+			end
+		else
+			tSlots[i].setLabel("");
+		end
+		nMax = math.max(nMax, nHeight or 0);
+	end
+	_nActionHeight = (nMax > 0) and (ACTION_GAP + nMax) or 0;
+end
+
+-- Bottom of the tallest shown action button, from its laid-out position;
+-- nil before layout (positions still 0) or with no actions shown.
+function measureActionBottom()
+	if _nActionHeight == 0 then
+		return nil;
+	end
+	local nBottom = nil;
+	for _, cButton in ipairs({ actionbutton1, actionbutton2 }) do
+		local _, nY = cButton.getPosition();
+		local _, nH = cButton.getSize();
+		if ((nY or 0) > 0) and ((nH or 0) > 0) then
+			nBottom = math.max(nBottom or 0, nY + nH);
+		end
+	end
+	return nBottom;
+end
+
+-- The buttons' first layout: their real position is known now.
+function onActionLayout()
+	updateCardHeight();
+end
+
+function onActionClicked(sName)
+	local sSpec = _tSlotSpecs[tonumber(sName:match("(%d+)$") or "")];
+	if not sSpec or (getActionState(sSpec) ~= "button") then
+		return;
+	end
+	-- An action that knows its outcome at once returns it; one that waits
+	-- (a roll) stays pending until updateCard brings it, so a second press
+	-- cannot run it twice.
+	local sDone, sStyle = ChatCardsManager.runCardAction(sSpec, _tData);
+	if sDone == false then
+		return;
+	end
+	if (sDone or "") ~= "" then
+		_tActionState[sSpec] = { sDone = sDone, sStyle = sStyle };
+	else
+		_tActionState[sSpec] = { bPending = true };
+	end
+	renderAction();
+	updateCardHeight();
+end
+
+-- A partial update addressed to this card by its sCardId
+-- (ChatCardsManager.sendCardActionDone): one action's outcome, on every
+-- client that shows the card.
+function updateCard(msg)
+	if not _tData or ((msg.sActionDone or "") == "") then
+		return;
+	end
+	local sSpec = msg.sActionKey or "";
+	if sSpec == "" then
+		sSpec = getActionSpecs()[1] or "";
+	end
+	_tActionState[sSpec] = { sDone = msg.sActionDone, sStyle = msg.sActionStyle or "" };
+	renderAction();
+	updateCardHeight();
 end
 
 -- Everything drawn in the card theme's fonts and colours beyond what
@@ -105,12 +260,17 @@ function renderBody(t)
 		setBodyLine(line2, t.sLine2 or "");
 	end
 
-	-- Prefix match, so system flavours ("Critical Success!") keep the tint.
+	-- Prefix match, so system flavours ("Critical Success!") keep the tint;
+	-- failures first, so Mothership's "Critical Failure" reads as one.
 	local sOutcome = t.sOutcome or "";
-	if sOutcome:match("^Success") or sOutcome:match("^Critical") then
-		outcome.setFont(ChatCardsTheme.font("cc_success"));
-	elseif sOutcome:match("^Failure") or sOutcome:match("^Fumble") then
+	-- Spanish too (Mothership en español): "Fallo crítico", "¡Pánico!",
+	-- "Éxito crítico", "Superada".
+	if sOutcome:match("Failure") or sOutcome:match("^Fumble") or sOutcome:match("^Panic")
+			or sOutcome:match("^Fallo") or sOutcome:match("Pánico") then
 		outcome.setFont(ChatCardsTheme.font("cc_failure"));
+	elseif sOutcome:match("^Success") or sOutcome:match("^Critical") or sOutcome:match("^Passed")
+			or sOutcome:match("^Éxito") or sOutcome:match("^Superada") then
+		outcome.setFont(ChatCardsTheme.font("cc_success"));
 	else
 		outcome.setFont(ChatCardsTheme.font("cc_outcome"));
 	end
@@ -128,6 +288,7 @@ function applyTheme()
 		return;
 	end
 	renderBody(_tData);
+	renderAction();
 	_nRenderedWidth = nil;
 	renderSentence();
 end
@@ -137,9 +298,18 @@ end
 -- the card height otherwise. Re-run whenever the results re-render: their
 -- height depends on the card's width.
 function updateCardHeight()
-	-- ... + results, + 2 + chips, + 4 bottom pad.
+	-- ... + results, + 2 + chips, + action row, + 4 bottom pad.
 	local nLeftNeeds = _nLeftBase + _nResultsHeight + 2
-		+ (_bChips and 14 or 0) + 4 + INSET;
+		+ (_bChips and 14 or 0) + _nActionHeight
+		+ ((_nActionHeight > 0) and ACTION_BOTTOM_PAD or 4) + INSET;
+	-- The sum above assumes the header's nominal heights; a theme with
+	-- taller fonts (Terminal) pushes the rows lower. Once laid out, the
+	-- action row's real bottom is what the card must clear, with a margin
+	-- off the card's bottom edge.
+	local nActionBottom = measureActionBottom();
+	if nActionBottom then
+		nLeftNeeds = math.max(nLeftNeeds, nActionBottom + ACTION_BOTTOM_PAD + INSET);
+	end
 	-- 4px of padding above and below the contents when the box is at its
 	-- minimum size.
 	local nBoxNeeds = INSET + 4 + _nBoxContent + 4 + INSET;
@@ -177,6 +347,7 @@ function renderSentence()
 	end
 	local nWidth = getResultsWidth();
 	if nWidth == _nRenderedWidth then
+		updateCardHeight();
 		return;
 	end
 	_nRenderedWidth = nWidth;
@@ -211,7 +382,7 @@ function getResultSegments()
 	local tSegments = {};
 	for _, tResult in ipairs(_tResults) do
 		table.insert(tSegments, {
-			sText = "Result:", sFont = ChatCardsTheme.font("cc_bodybold"), bNewLine = true,
+			sText = ChatCardsManager.text("Result:"), sFont = ChatCardsTheme.font("cc_bodybold"), bNewLine = true,
 		});
 		local tValue = { sText = tResult.sText, sFont = ChatCardsTheme.font("cc_body") };
 		if (tResult.sClass ~= "") and (tResult.sRecord ~= "") then
@@ -272,11 +443,23 @@ function setResultCursor(sCursor)
 end
 
 -- Drag from anywhere on the result area (box, dice, total, outcome — each
--- delegates here from the windowclass). The roll is encoded exactly the way
+-- delegates here from the windowclass). Untyped dice drag as a number
+-- (see above); a typed result as its roll. The roll is encoded exactly the way
 -- the ruleset encodes a fresh action drag, so the drop resolves through the
 -- regular ActionsManager.actionDrop path: a token or CT entry applies the
 -- damage/healing, like dropping the same roll from native chat.
 function onResultDrag(draginfo)
+	if _nDragNumber then
+		-- A tray roll's total, as a number drag: a number field takes it as
+		-- its value, as from the modifier stack; a combatant takes it as
+		-- the adapter's dice drop handler says (Mothership: damage). The
+		-- metadata tells it from other number drags.
+		draginfo.setType("number");
+		draginfo.setDescription(_sDragLabel);
+		draginfo.setNumberData(_nDragNumber);
+		draginfo.setMetaData(ChatCardsManager.DICE_DRAG_META, "1");
+		return true;
+	end
 	if not _tDragRoll then
 		return;
 	end

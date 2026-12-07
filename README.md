@@ -47,6 +47,7 @@ ChatCards is built on CoreRPG with per-system adapters:
 | --- | --- |
 | [5E](Docs/DnD5E.md) | Full: dedicated attack/damage/heal/save/check cards, spell cards with action rows, effect origins |
 | [Daggerheart](Docs/Daggerheart.md) | Full: duality action/attack cards (Hope/Fear die tints, tags and crits), reaction, damage, heal and experience cards, effect origins, and ability cards with rollable action rows via a "send to chat" button added to the character sheet |
+| [Mothership](Docs/Mothership.md) | Roll cards with the result on them: checks, saves, rest saves, attacks and `/mother` rolls show their target number and outcome (critical success to critical failure), with stress gained or lost, panic checks triggered and advantage as tags; panic checks show the panic effect; damage rolls show wounds, anti-armor, bleed and crit tags. Works with the "Mothership en español" extension |
 | Other CoreRPG-based rulesets | Generic: speech, story, system and table cards, plus a generic card for every dice roll |
 
 Support for another system means writing one adapter script — see
