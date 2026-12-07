@@ -1940,15 +1940,17 @@ function setCardPortrait(cIcon, cToken, cFrame, t)
 	local sIcon = t.sIconAsset or "";
 	local sToken = t.sTokenAsset or "";
 
-	-- The GM badge: themed art over the whole frame box (44px, flush with
-	-- the card's top-left corner), shaped by its own alpha, so it needs no
-	-- corner cover and a theme can draw it to share the card's corner.
-	-- Named so a theme change can swap its art (applyWindow).
-	if (sIcon == "") and (sToken == "") and (t.sIsGM == "1") and cFrame then
+	-- No portrait: the GM badge or the "?" one, themed art over the whole
+	-- frame box (44px, flush with the card's top-left corner), shaped by
+	-- its own alpha, so it needs no corner cover and a theme can draw it
+	-- to share the card's corner. Named by its icon, so a theme change can
+	-- swap its art (applyWindow).
+	if (sIcon == "") and (sToken == "") and cFrame then
+		local sBadge = (t.sIsGM == "1") and "cc_portrait_gm" or "cc_portrait_unknown";
 		cToken.setVisible(false);
 		cFrame.addBitmapWidget({
-			name = ChatCardsTheme.PORTRAIT_GM_WIDGET,
-			icon = ChatCardsTheme.icon("cc_portrait_gm"),
+			name = sBadge,
+			icon = ChatCardsTheme.icon(sBadge),
 			position = "topleft",
 			x = (PORTRAIT_SIZE + 4) / 2, y = (PORTRAIT_SIZE + 4) / 2,
 			w = PORTRAIT_SIZE + 4, h = PORTRAIT_SIZE + 4,
@@ -1981,7 +1983,7 @@ function setCardPortrait(cIcon, cToken, cFrame, t)
 	cToken.setVisible(false);
 
 	if sIcon == "" then
-		sIcon = (t.sIsGM == "1") and "cc_portrait_gm" or "cc_portrait_unknown";
+		return;
 	end
 	cIcon.addBitmapWidget({
 		icon = sIcon,
