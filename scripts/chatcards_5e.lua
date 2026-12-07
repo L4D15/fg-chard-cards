@@ -9,6 +9,7 @@
 
 local _fAttackResolve = nil;
 local _fSaveResolve = nil;
+local _fQueueEntryToAction = nil;
 local _fPowerPerformAction = nil;
 
 function onInit()
@@ -86,6 +87,15 @@ function onInit()
 		_fPowerPerformAction = PowerManager.performAction;
 		PowerManager.performAction = onPowerPerformAction;
 	end
+	-- Since the 2026-12 power rework a power used from the sheet (the use
+	-- button, or a row with an auto key) no longer calls performAction: it
+	-- builds an action queue (ActionsPerformManager.performActionQueue)
+	-- whose entries become actions here, power node still in hand. Called
+	-- qualified from PowerManager.onActionGetRoll, so a wrap is seen.
+	if PowerManager and PowerManager.onActionGetRollQueueEntryToAction then
+		_fQueueEntryToAction = PowerManager.onActionGetRollQueueEntryToAction;
+		PowerManager.onActionGetRollQueueEntryToAction = onQueueEntryToAction;
+	end
 
 	-- This ruleset's card tags. The manager knows nothing about them; other
 	-- systems (or plugin extensions) register their own the same way.
@@ -100,22 +110,45 @@ end
 --	POWER USE
 --
 
+-- Effect actions carry their power's name to the effect notice.
 -- The square brackets would collide with the notice's own [from ...] markers.
-function onPowerPerformAction(draginfo, rActor, rAction, nodePower)
+local function stampEffectPower(rAction, nodePower)
 	if rAction and (rAction.type == "effect") and nodePower then
 		local sPowerName = StringManager.trim(DB.getValue(nodePower, "name", "")):gsub("[%[%]]", "");
 		if sPowerName ~= "" then
 			rAction.sChatCardsPower = sPowerName;
 		end
 	end
+end
+
+-- A full cast (subtype "" — the sub-roll buttons re-run only the attack or
+-- save part) announces the power. Its "[CAST] ..." text message is one of
+-- the skipped roll tags, so the card is the announcement.
+local function isFullCast(rAction)
+	return rAction and (rAction.type == "cast") and ((rAction.subtype or "") == "");
+end
+
+function onPowerPerformAction(draginfo, rActor, rAction, nodePower)
+	stampEffectPower(rAction, nodePower);
 	local bResult = _fPowerPerformAction(draginfo, rActor, rAction, nodePower);
-	-- A full cast (subtype "" — the sub-roll buttons re-run only the attack
-	-- or save part) announces the power. Its "[CAST] ..." text message is
-	-- one of the skipped roll tags, so the card is the announcement.
-	if bResult and rAction and (rAction.type == "cast") and ((rAction.subtype or "") == "") then
+	if bResult and isFullCast(rAction) then
 		ChatCardsCore.sendPowerCard(rActor, nodePower);
 	end
 	return bResult;
+end
+
+-- The action-queue path (see onInit). The queue asks for each entry's
+-- action right before rolling it, so this is the same moment as above.
+function onQueueEntryToAction(rActor, tTargets, tActionQueueEntry, ...)
+	local rAction = _fQueueEntryToAction(rActor, tTargets, tActionQueueEntry, ...);
+	if rAction and tActionQueueEntry and tActionQueueEntry.bPower and tActionQueueEntry.node then
+		local nodePower = DB.getChild(tActionQueueEntry.node, "...");
+		stampEffectPower(rAction, nodePower);
+		if isFullCast(rAction) then
+			ChatCardsCore.sendPowerCard(rActor, nodePower);
+		end
+	end
+	return rAction;
 end
 
 --
@@ -384,8 +417,21 @@ end
 
 -- Saving throw. rRoll.nTarget carries the DC when the save has one; the ability
 -- becomes the base modifier's label, the way a weapon does on an attack card.
-function onSaveResolve(rSource, rRoll, rMessage)
-	_fSaveResolve(rSource, rRoll, rMessage);
+-- The ruleset added rTarget to this seam (2026-12: onSaveResolve(rSource,
+-- rTarget, rRoll, rMessage); before: (rSource, rRoll, rMessage)), so the
+-- arguments are forwarded as received and the roll is found by position.
+function onSaveResolve(rSource, ...)
+	_fSaveResolve(rSource, ...);
+
+	local rRoll;
+	if select("#", ...) >= 3 then
+		rRoll = select(2, ...);
+	else
+		rRoll = select(1, ...);
+	end
+	if type(rRoll) ~= "table" then
+		return;
+	end
 
 	local sAbility = rRoll.sSave or rRoll.sAbility or "";
 	ChatCardsManager.sendRollCard(rSource, rRoll, {
