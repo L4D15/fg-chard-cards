@@ -200,6 +200,9 @@ function onInit()
 	end
 
 	ChatCardsManager.setTextTranslator(translateText);
+	-- Mothership's chat frame (chatbox_ms) has a 12-14px border, not the
+	-- stock frame's 21-27px: the cards and the scrollbar get that room.
+	ChatCardsManager.setChatInsets({ nLeft = 13, nRight = 15, nTop = 18, nListRight = 16 });
 
 	ChatCardsCore.setRollCardBuilder(buildRollCard);
 	ChatCardsManager.registerMessageFormatter(formatApplyMessage);

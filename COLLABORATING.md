@@ -22,6 +22,13 @@ commits, commit messages prefixed with the branch name).
   chat entry box requires it to exist, and feeding it preserves the chat log).
   A `windowlist` named `cards` takes over the display area and accepts
   dice/number/string drops like the original chat window did.
+  The content sits where CoreRPG's `anchor_content_chatbox_top` puts it
+  (28px in, 32px down: room for the stock frame's border); an adapter whose
+  ruleset draws a thinner chat frame gives that room back with
+  `ChatCardsManager.setChatInsets({ nLeft, nRight, nTop, nListRight })`
+  (the last one is the gap left for the scrollbar, 20 by default). Other
+  rulesets keep the stock insets, since theme extensions may draw thicker
+  borders.
 - **`extension.xml`** — declares **no** `<ruleset>` gate: the launcher only
   matches ruleset tags against the campaign's own ruleset name ("CoreRPG"
   would never match a 5E campaign), so universal extensions omit the gate
