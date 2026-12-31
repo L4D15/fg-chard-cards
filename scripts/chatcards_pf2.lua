@@ -84,6 +84,37 @@ function onInit()
 	ChatCardsCore.registerDedicatedRollTypes({ "damage", "heal" });
 	ChatCardsCore.setRollCardBuilder(buildRollCard);
 	ActionsManager.registerResultHandler("damage", onDamageRoll);
+	-- Strike cards offer the weapon's damage roll (phase 3): the attack
+	-- roll learns its weapon where the sheet builds it, and a damage roll
+	-- started from a card reports back into that card.
+	if CharManager and CharManager.getWeaponAttackRollStructures then
+		_fWeaponAttackStructures = CharManager.getWeaponAttackRollStructures;
+		CharManager.getWeaponAttackRollStructures = onWeaponAttackStructures;
+	end
+	_fAttackGetRoll = ActionAttack.getRoll;
+	ActionAttack.getRoll = onAttackGetRoll;
+	_fDamageGetRoll = ActionDamage.getRoll;
+	ActionDamage.getRoll = onDamageGetRoll;
+	ChatCardsManager.registerCardAction(ACTION_APPLY_DYING, {
+		fLabel = getApplyDyingLabel,
+		fAvailable = isApplyDyingAvailable,
+		fRun = applyDying,
+		sDoneLabel = "Dying applied",
+		fDone = isDyingApplied,
+	});
+	ChatCardsManager.registerCardAction(ACTION_RECOVERY, {
+		sLabel = "Roll Recovery Check",
+		fAvailable = isRecoveryAvailable,
+		fRun = rollRecovery,
+	});
+	ChatCardsManager.registerCardAction(ACTION_STRIKE_DAMAGE, {
+		fLabel = function(tData)
+			return ((tData.sOutcome or "") == "Critical Hit") and "Roll Critical Damage" or "Roll Damage";
+		end,
+		sPendingLabel = "Rolling damage...",
+		fAvailable = isStrikeDamageAvailable,
+		fRun = rollStrikeDamage,
+	});
 	ActionsManager.registerResultHandler("heal", onHealRoll);
 
 	-- Vocabulary. Roll messages are superseded by their cards anyway; the
@@ -443,6 +474,10 @@ _tBuilders.attack = function(rSource, rTarget, rRoll)
 			tSeen[sKey] = true;
 			table.insert(tExtra.tTags, { sText = sTrait });
 		end
+	end
+
+	if (rRoll.sCCWeapon or "") ~= "" then
+		tExtra.tActions = { ACTION_STRIKE_DAMAGE .. ":" .. rRoll.sCCWeapon };
 	end
 
 	-- A power card's Attack row (phase 2's spell cards): total + degree.
@@ -933,10 +968,107 @@ end
 -- The card goes out BEFORE the original resolves (that applies the damage
 -- on the host), once per roll: the ruleset resolves a multi-target roll
 -- once per target, printing it for the first only.
+--
+--	CARD BUTTONS
+--
+
+-- Roll Damage on a Strike card: the weapon's own damage roll, as its sheet
+-- button builds it. The ruleset keeps a critical hit's state for the
+-- target, so the roll comes out critical by itself.
+ACTION_STRIKE_DAMAGE = "pf2_strikedamage";
+_fWeaponAttackStructures = nil;
+_fAttackGetRoll = nil;
+_fDamageGetRoll = nil;
+local _tDamageFromCard = nil;
+
+function onWeaponAttackStructures(nodeWeapon, ...)
+	local rActor, rAttack = _fWeaponAttackStructures(nodeWeapon, ...);
+	if (type(rAttack) == "table") and nodeWeapon then
+		rAttack.sCCWeapon = DB.getPath(nodeWeapon);
+	end
+	return rActor, rAttack;
+end
+
+function onAttackGetRoll(rActor, rAction, ...)
+	local rRoll = _fAttackGetRoll(rActor, rAction, ...);
+	if (type(rRoll) == "table") and (type(rAction) == "table") and rAction.sCCWeapon then
+		rRoll.sCCWeapon = rAction.sCCWeapon;
+	end
+	return rRoll;
+end
+
+function onDamageGetRoll(rActor, rAction, ...)
+	local rRoll = _fDamageGetRoll(rActor, rAction, ...);
+	if (type(rRoll) == "table") and _tDamageFromCard then
+		rRoll.sCCFromCard = _tDamageFromCard.sCardId;
+		rRoll.sCCFromSpec = _tDamageFromCard.sSpec;
+	end
+	_tDamageFromCard = nil;
+	return rRoll;
+end
+
+local function getCardActor(tData)
+	local sNode = tData and tData.sActorNode or "";
+	return (sNode ~= "") and ActorManager.resolveActor(sNode) or nil;
+end
+
+-- The attacker's owner (or the GM), on a hit, or when the outcome is kept
+-- from this client (it cannot tell, and the button must not tell it).
+function isStrikeDamageAvailable(tData, sPath)
+	if ((sPath or "") == "") or not DB.findNode(sPath) then
+		return false;
+	end
+	local rActor = getCardActor(tData);
+	if not rActor then
+		return false;
+	end
+	if not Session.IsHost then
+		local nodeActor = ActorManager.getCreatureNode(rActor);
+		if not (nodeActor and DB.isOwner(nodeActor)) then
+			return false;
+		end
+	end
+	local sOutcome = tData.sOutcome or "";
+	return (sOutcome == "") or (sOutcome == "Hit") or (sOutcome == "Critical Hit");
+end
+
+function rollStrikeDamage(tData, sPath)
+	local nodeWeapon = DB.findNode(sPath or "");
+	if not nodeWeapon then
+		return false;
+	end
+	local rActor, rDamage = CharManager.getWeaponDamageRollStructures(nodeWeapon);
+	if not rDamage then
+		return false;
+	end
+	-- The ruleset marks a critical hit per target and clears the marks at
+	-- the attacker's next attack roll: the card's own outcome decides, so
+	-- the order the buttons are pressed in does not. A hidden outcome
+	-- leaves the ruleset's marks alone.
+	local sOutcome = tData.sOutcome or "";
+	if (sOutcome ~= "") and ActionAttackCore then
+		ActionAttackCore.clearCritState(rActor);
+		if sOutcome == "Critical Hit" then
+			for _, rTarget in ipairs(TargetingManager.getFullTargets(rActor) or {}) do
+				ActionAttackCore.setCritState(rActor, rTarget);
+			end
+		end
+	end
+	_tDamageFromCard = { sCardId = tData.sCardId or "", sSpec = ACTION_STRIKE_DAMAGE .. ":" .. sPath };
+	ActionDamage.performRoll(nil, rActor, rDamage);
+	_tDamageFromCard = nil;
+end
+
 function onDamageRoll(rSource, rTarget, rRoll)
 	if (rRoll.sType == "damage") and not rRoll.sChatCardsRedrop
 			and (not rTarget or ((rTarget.nOrder or 1) == 1)) then
 		sendDamageCard(rSource, rTarget, rRoll, false);
+		if (rRoll.sCCFromCard or "") ~= "" then
+			local bCrit = (rRoll.sDesc or ""):match("%[CRITICAL%]");
+			ChatCardsManager.sendCardActionDone(rRoll.sCCFromCard, rRoll.sCCFromSpec,
+				(bCrit and "Critical damage " or "Damage ") .. tostring(rRoll.nTotal or ActionsManager.total(rRoll)),
+				"", ChatCardsManager.isRollSecret(rRoll));
+		end
 	end
 	ActionDamage.onDamage(rSource, rTarget, rRoll);
 end
@@ -1142,8 +1274,111 @@ function formatApplyMessage(msg, sText)
 	end
 	tCard.sNotes = table.concat(tLines, "\n");
 	tCard.sTags = ChatCardsManager.encodeTags(tTags);
+	-- A PC brought to 0 HP: the ruleset leaves the Dying value to the table,
+	-- so the card offers it (1, 2 from a critical hit, plus Wounded).
+	if tKind.sUnit == "damage" then
+		local nodeCT = findCTByName(sTarget);
+		local rTarget = nodeCT and ActorManager.resolveActor(nodeCT);
+		if rTarget and ActorManager.isPC(rTarget) and isAtZeroHP(rTarget) then
+			local nDying = ((sRest or ""):match("CRITICAL") and 2 or 1);
+			tCard.sActorNode = ActorManager.getCreatureNodeName(rTarget);
+			tCard.sAction = ACTION_APPLY_DYING .. ":" .. nDying;
+		end
+	end
 	ChatCardsManager.addCard("chatcard_applied", tCard);
 	return true;
+end
+
+-- The combatant a message names (the CT numbers duplicate names).
+function findCTByName(sName)
+	sName = StringManager.trim(sName or "");
+	for _, nodeCT in pairs(CombatManager.getCombatantNodes and CombatManager.getCombatantNodes() or {}) do
+		if DB.getValue(nodeCT, "name", "") == sName then
+			return nodeCT;
+		end
+	end
+	return nil;
+end
+
+function isAtZeroHP(rActor)
+	local nodeCT = ActorManager.getCTNode(rActor);
+	if not nodeCT then
+		return false;
+	end
+	local nTotal = DB.getValue(nodeCT, "hptotal", 0);
+	if nTotal == 0 then
+		nTotal = DB.getValue(nodeCT, "hp", 0);
+	end
+	return (nTotal > 0) and (DB.getValue(nodeCT, "wounds", 0) >= nTotal);
+end
+
+--
+--	DYING AND RECOVERY BUTTONS
+--
+
+ACTION_APPLY_DYING = "pf2_applydying";
+ACTION_RECOVERY = "pf2_recovery";
+
+local function getCardPC(tData)
+	local sNode = tData and tData.sActorNode or "";
+	local rActor = (sNode ~= "") and ActorManager.resolveActor(sNode) or nil;
+	if not (rActor and ActorManager.isPC(rActor)) then
+		return nil;
+	end
+	return rActor, ActorManager.getCreatureNode(rActor);
+end
+
+local function canActFor(nodeChar)
+	return Session.IsHost or (nodeChar and DB.isOwner(nodeChar)) or false;
+end
+
+-- Dying n from the card plus the PC's Wounded value.
+local function getDyingValue(nodeChar, sArg)
+	return (tonumber(sArg) or 1) + DB.getValue(nodeChar, "hp.wounded", 0);
+end
+
+function getApplyDyingLabel(tData, sArg)
+	local _, nodeChar = getCardPC(tData);
+	return "Apply Dying " .. (nodeChar and getDyingValue(nodeChar, sArg) or (tonumber(sArg) or 1));
+end
+
+function isApplyDyingAvailable(tData)
+	local _, nodeChar = getCardPC(tData);
+	return nodeChar and canActFor(nodeChar) and (DB.getValue(nodeChar, "hp.dying", 0) == 0) or false;
+end
+
+function isDyingApplied(tData)
+	local _, nodeChar = getCardPC(tData);
+	return nodeChar and (DB.getValue(nodeChar, "hp.dying", 0) > 0) or false;
+end
+
+-- The Dying value onto the sheet, and Unconscious, which comes with it.
+function applyDying(tData, sArg)
+	local rActor, nodeChar = getCardPC(tData);
+	if not nodeChar then
+		return false;
+	end
+	local nDying = getDyingValue(nodeChar, sArg);
+	DB.setValue(nodeChar, "hp.dying", "number", nDying);
+	if not EffectManager.hasEffect(rActor, "Unconscious") then
+		EffectManager.addEffect("", "", ActorManager.getCTNode(rActor), { sName = "Unconscious", nDuration = 0 }, true);
+	end
+	return "Dying " .. nDying .. " applied", "negative";
+end
+
+-- On a dying PC's turn: the recovery check, the ruleset's own roll.
+function isRecoveryAvailable(tData)
+	local _, nodeChar = getCardPC(tData);
+	return nodeChar and canActFor(nodeChar) and (DB.getValue(nodeChar, "hp.dying", 0) > 0) or false;
+end
+
+function rollRecovery(tData)
+	local rActor, nodeChar = getCardPC(tData);
+	if not nodeChar then
+		return false;
+	end
+	ActionRecovery.performRoll(nil, rActor, nodeChar);
+	return "Recovery check rolled";
 end
 
 --
@@ -1161,6 +1396,20 @@ function formatTurnMessage(msg, sText)
 	local sSentence = string.format(ChatCardsManager.text("Turn advanced. Is %s turn"), sName)
 		.. " (Speed " .. sSpeed .. " ft.)";
 	ChatCardsManager.addCard("chatcard_system", { sText = sSentence .. (sRest or "") });
+	-- A dying PC's turn: a card with the recovery check.
+	local nodeCT = findCTByName(sName);
+	local rActor = nodeCT and ActorManager.resolveActor(nodeCT);
+	local nodeChar = rActor and ActorManager.isPC(rActor) and ActorManager.getCreatureNode(rActor);
+	local nDying = nodeChar and DB.getValue(nodeChar, "hp.dying", 0) or 0;
+	if nDying > 0 then
+		ChatCardsManager.addCard("chatcard_applied", {
+			sTarget = sName, sVerb = "is", sAmount = "Dying " .. nDying, sOf = "",
+			sNotes = "Recovery check: flat DC " .. (10 + nDying),
+			sTags = "",
+			sActorNode = ActorManager.getCreatureNodeName(rActor),
+			sAction = ACTION_RECOVERY,
+		});
+	end
 	return true;
 end
 

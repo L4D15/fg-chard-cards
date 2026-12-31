@@ -6,14 +6,14 @@ Living document for what ChatCards supports on the Pathfinder 2E ruleset
 `ChatCardsManager.isRuleset("PFRPG2")`. Written against PFRPG2 release 21c
 (2026-10-06).
 
-**Status: phase 2 of 4 done.** Phase 1 (roll, damage, applied and notice
-cards) and phase 2 (spell and activity cards with action rows, activity
-result texts) are done and verified in FG. Phase 3 adds card buttons: roll damage from a
-Strike, apply effects by degree, the PCRL save prompt, recovery check and
-Dying buttons, and a Hero Point reroll in the card's radial menu. Phase 4
-is polish. Card buttons only offer an action to whoever may take it;
-nothing is applied on its own, even where the rules say it happens
-automatically.
+**Status: phase 3 of 4 in progress.** Phase 1 (roll, damage, applied and
+notice cards) and phase 2 (spell and activity cards with action rows,
+activity result texts) are done and verified in FG. Phase 3 adds card
+buttons: Roll Damage on Strikes, Apply Dying and Roll Recovery Check are
+done; still to come are applying effects by degree, the PCRL save prompt
+and a Hero Point reroll in the card's radial menu. Phase 4 is polish. Card
+buttons only offer an action to whoever may take it; nothing is applied
+on its own, even where the rules say it happens automatically.
 
 ## What gets a card
 
@@ -39,6 +39,27 @@ automatically.
 | Activity result text (`chatresult_*`, actions set to show it) | On the roll card | A "Result:" line with the activity's text for the degree (a critical falling back to its plain degree), added by the host with the degree; the chat message is dropped |
 | Spell save with no target | Roll card | Title "Reflex Save", the spell, "17 / DC" in the result box, Basic / DC Effects / trait pills. Replaces PF2's `[SAVE VS]` line, which the d20 SAVE tag dropped |
 | Everything else | Core cards | Generic rolls, effects applied/expired, table rolls, speech, story, system notices |
+
+## Card buttons (phase 3)
+
+A button only offers an action to whoever may take it (the GM, or the
+owner of the character concerned); nothing is applied until it is pressed.
+
+| Button | Card | Shown | Pressing it |
+| --- | --- | --- | --- |
+| Roll Damage / Roll Critical Damage | Strike card from a PC weapon | To the attacker's owner and the GM, on a Hit or Critical Hit, and also when the outcome is hidden from that client (SHRR), so the button does not give the result away | Rolls the weapon's damage the way its sheet button does. The card's outcome sets or clears the ruleset's crit state first, so the order the buttons are pressed in doesn't matter. The button becomes "Damage N" / "Critical damage N" on every copy of the card |
+| Apply Dying N | Applied damage card of a PC at 0 HP | To the PC's owner and the GM, while `hp.dying` is 0 | Sets `hp.dying` to 1 (2 when the damage was critical) plus the PC's Wounded value, and adds Unconscious. The ruleset leaves this to the table |
+| Roll Recovery Check | A card under the turn card when the active PC is dying ("Dalia is Dying 1. Recovery check: flat DC 11") | To the PC's owner and the GM | The ruleset's recovery check (`ActionRecovery.performRoll`), which updates Dying/Wounded itself |
+
+Wiring: `CharManager.getWeaponAttackRollStructures` (wrap) tags the attack
+action with its weapon's path; `ActionAttack.getRoll` (wrap) copies it to
+the roll (`sCCWeapon`), and the Strike builder puts
+`pf2_strikedamage:<path>` in the card's actions. `ActionDamage.getRoll`
+(wrap) stamps a damage roll started from a card with that card's id, and
+the damage handler reports the total back (`sendCardActionDone`). The
+Dying and recovery buttons sit on locally formatted cards (from chat
+messages), so a press shows as done on the pressing client; elsewhere,
+Dying reads as applied from `hp.dying` itself.
 
 ## How it is wired
 
