@@ -105,6 +105,8 @@ function onInit()
 	ChatCardsManager.registerMessageFormatter(formatTurnMessage);
 	ChatCardsManager.registerMessageFormatter(formatHeroPointMessage);
 	ChatCardsManager.registerMessageFormatter(formatEffectMessage);
+	ChatCardsManager.registerMessageFormatter(formatActivityMessage);
+	ChatCardsManager.registerMessageFormatter(formatActivityResult);
 
 	-- The attack's defense value, for the card's "vs AC" (called qualified
 	-- from ActionAttack.onAttack).
@@ -135,7 +137,14 @@ function onInit()
 	-- same SpellManager entry point as the sheet.
 	if SpellManager and SpellManager.onSpellAction then
 		ChatCardsCore.setPowerRecordClass("spelldesc");
-		ChatCardsCore.setPowerDescriptionBuilder(buildSpellDescription);
+		ChatCardsCore.setPowerDescriptionBuilder(buildPowerDescription);
+		-- NPC stat blocks store spell names in lower case ("breathe fire").
+		ChatCardsCore.setPowerNameFormatter(function(sName)
+			if sName == sName:lower() then
+				return StringManager.capitalizeAll(sName);
+			end
+			return sName;
+		end);
 		ChatCardsCore.setPowerRowBuilder(getSpellActionRows);
 		ChatCardsCore.setPowerActionHandler({
 			getIcon = getSpellActionIcon,
@@ -166,6 +175,8 @@ local _tBuilders = {};
 
 -- Called by ChatCardsCore after the roll resolved, with the messages its
 -- handler sent; returns the card's extra fields.
+local _tCheckRowTypes = { skill = true, vsdc = true };
+
 function buildRollCard(rSource, rTarget, rRoll, tMessages)
 	local fBuild = _tBuilders[rRoll.sType or ""];
 	if not fBuild then
@@ -173,6 +184,15 @@ function buildRollCard(rSource, rTarget, rRoll, tMessages)
 	end
 	local tExtra = fBuild(rSource, rTarget, rRoll, tMessages) or {};
 	ChatCardsManager.fitTagsToRow(tExtra.tTags);
+	-- A power card's Check row: the total (its degree is on the roll card,
+	-- decided on the host).
+	if _tCheckRowTypes[rRoll.sType or ""] then
+		local tMark = ChatCardsManager.getRollMark(rRoll);
+		if tMark then
+			ChatCardsManager.sendActionResultDirect(tMark, tMark.bSecret or ChatCardsManager.isRollSecret(rRoll),
+				"add", tostring(rRoll.nTotal or ActionsManager.total(rRoll)), "");
+		end
+	end
 	return tExtra;
 end
 
@@ -751,6 +771,30 @@ local function isResultSecret(tLine)
 	return not ActionsManager.getShowResultToPlayer(tLine.rSource, tLine.rTarget);
 end
 
+-- What an activity's degree means, as the ruleset prints it after the check
+-- when the action is set to show its result text: the activity's text for
+-- the degree, a critical one falling back to its plain degree.
+local _tResultFields = {
+	["CRITICAL SUCCESS"] = { "critsuccess", "success" },
+	["SUCCESS"] = { "success" },
+	["FAILURE"] = { "failure" },
+	["CRITICAL FAILURE"] = { "critfailure", "failure" },
+};
+function getActivityResultText(sActionNodeName, sDegree)
+	local nodeAction = ((sActionNodeName or "") ~= "") and DB.findNode(sActionNodeName);
+	local tFields = _tResultFields[StringManager.trim(sDegree or "")];
+	if not nodeAction or not tFields or (DB.getValue(nodeAction, "showresulttext", 0) ~= 1) then
+		return nil;
+	end
+	for _, sField in ipairs(tFields) do
+		local sText = DB.getValue(nodeAction, "..." .. sField, "");
+		if sText ~= "" then
+			return StringManager.trim(replaceActionGlyphs(ChatCardsCore.flattenFormattedText(sText)));
+		end
+	end
+	return nil;
+end
+
 -- The host's side of a save: run the ruleset's resolution, then rewrite the
 -- roller's card with the final degree and what it means for damage.
 function onApplySave(rSource, rOrigin, rAction, ...)
@@ -787,6 +831,7 @@ function onApplySave(rSource, rOrigin, rAction, ...)
 	local tFields = {
 		sOutcome = _tDegrees[rAction.sSaveResult or ""] or readDegree(sText),
 		sAddTags = ChatCardsManager.encodeTags(tTags),
+		sResult1 = getActivityResultText(rAction.sActionNodeName, rAction.sSaveResult),
 	};
 	ChatCardsManager.sendCardFieldsUpdate(sCardId, tFields, isResultSecret(tLine));
 end
@@ -828,7 +873,11 @@ function onApplyVsDC(rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...)
 		return;
 	end
 	-- The degree closes the line, unbracketed.
-	local tFields = { sOutcome = readDegree(tLine.sText:match("%]%s*([%u%s]+)$") or "") };
+	local sDegree = tLine.sText:match("%]%s*([%u%s]+)$") or "";
+	local tFields = { sOutcome = readDegree(sDegree) };
+	if type(rRoll) == "table" then
+		tFields.sResult1 = getActivityResultText(rRoll.sActionNodeName, sDegree);
+	end
 	local bSecretResult = bSecret or isResultSecret(tLine);
 	if nDC and (type(rTarget) == "table") then
 		local sDefense = (type(rRoll) == "table") and (rRoll.sTargetDefense or "") or "";
@@ -1218,6 +1267,13 @@ end
 
 -- The row's detail, from the same helpers the sheet's action lines use:
 -- "Ranged Spell", "Reflex DC 18 (B)", "2d4 electricity", "Frightened (1 round)".
+local _tResultStateLabels = {
+	critsuccess = "Critical Success", success = "Success",
+	failure = "Failure", critfailure = "Critical Failure",
+	successplus = "Success or better", failureminus = "Failure or worse",
+	successminus = "Success or worse", failureplus = "Failure or better",
+};
+
 function getSpellActionText(nodeAction, tData)
 	local sKind = getSpellRowKind(nodeAction, tData);
 	local bOK, sText = pcall(function()
@@ -1257,7 +1313,16 @@ function getSpellActionText(nodeAction, tData)
 	end
 	-- The sheet's lines end in who they hit: "2d4 electricity -> [targets]".
 	sText = (sText or ""):gsub("%s*%->%s*%[[^%]]*%]%s*$", "");
-	return StringManager.trim(sText);
+	-- Checks: "Medicine vs. [targets]  Fixed DC = 15" -> "Medicine DC 15".
+	sText = sText:gsub("%s*vs%.?%s*%[targets%]", ""):gsub("%s*Fixed DC = (%d+)", " DC %1");
+	sText = StringManager.trim(sText);
+	-- An activity's rolls that apply on one degree of its check (Treat
+	-- Wounds: 4d8 on a critical success, 1d8 damage on a critical failure).
+	local sState = _tResultStateLabels[DB.getValue(nodeAction, "resultstate", "")];
+	if sState and sText ~= "" then
+		sText = sText .. " (" .. sState .. ")";
+	end
+	return sText;
 end
 
 function getSpellActionTooltip(nodeAction, tData)
@@ -1360,6 +1425,93 @@ function onSpellSaveRoll(rSource, rTarget, rRoll)
 		sIsGM = (not rSource and Session.IsHost) and "1" or "",
 		sTags = ChatCardsManager.encodeTags(tTags),
 	}, ChatCardsManager.isRollSecret(rRoll));
+end
+
+-- Activity records: the action cost the sheet shows as an icon, the stat
+-- lines, the text and the four degrees.
+local _tActivityCosts = {
+	action = "1 action", ["2actions"] = "2 actions", ["3actions"] = "3 actions",
+	reaction = "Reaction", freeaction = "Free action",
+	exploration = "Exploration", downtime = "Downtime",
+};
+function buildActivityDescription(node)
+	local sText = DB.getValue(node, "effectsbenefits", "");
+	if sText == "" then
+		return nil;
+	end
+	local tStats = {};
+	local sCost = _tActivityCosts[DB.getValue(node, "activity", "")];
+	if sCost then
+		table.insert(tStats, sCost);
+	end
+	local sTraits = StringManager.trim(DB.getValue(node, "traits", ""));
+	if sTraits ~= "" then
+		table.insert(tStats, "Traits " .. sTraits);
+	end
+	local s = "";
+	if #tStats > 0 then
+		s = "<p>" .. table.concat(tStats, "; ") .. "</p>";
+	end
+	for _, t in ipairs({ { "trigger", "Trigger" }, { "requirements", "Requirements" } }) do
+		local sValue = StringManager.trim(DB.getValue(node, t[1], ""));
+		if sValue ~= "" then
+			s = s .. "<p>" .. t[2] .. ": " .. sValue .. "</p>";
+		end
+	end
+	s = s .. sText;
+	for _, t in ipairs({ { "critsuccess", "Critical Success" }, { "success", "Success" },
+			{ "failure", "Failure" }, { "critfailure", "Critical Failure" } }) do
+		local sValue = StringManager.trim(DB.getValue(node, t[1], ""));
+		if sValue ~= "" then
+			s = s .. "<p>" .. t[2] .. ": " .. sValue .. "</p>";
+		end
+	end
+	return replaceActionGlyphs(s);
+end
+
+function buildPowerDescription(node)
+	return buildSpellDescription(node) or buildActivityDescription(node);
+end
+
+-- "Activity used = <icon> Treat Wounds" from an activity's use button, with
+-- a shortcut to the activity: the activity's power card instead. Every
+-- client receives the message; the host sends the one card (it reads every
+-- record), and the rows appear where the activity is owned.
+function formatActivityMessage(msg, sText)
+	if not sText:match("^Activity used = ") then
+		return false;
+	end
+	local tShortcut = msg.shortcuts and msg.shortcuts[1];
+	local sPath = tShortcut and tShortcut.recordname or "";
+	if sPath == "" then
+		return false;
+	end
+	if Session.IsHost then
+		local node = DB.findNode(sPath);
+		if not node then
+			return false;
+		end
+		local nodeCreature = DB.getChild(node, ".......");
+		local rActor = ActorManager.resolveActor(nodeCreature);
+		local sOwner = nodeCreature and DB.getOwner(nodeCreature) or "";
+		if not ChatCardsCore.sendPowerCard(rActor, node, false, "reference_activity", nil,
+				(sOwner ~= "") and sOwner or nil) then
+			return false;
+		end
+	end
+	return true;
+end
+
+-- "'Treat Wounds' activity result [17] = SUCCESS\n<the degree's text>",
+-- printed when an activity's check is set to show its result text. The
+-- host already put that text on the roll's card (getActivityResultText),
+-- which also shows the degree, so the message goes.
+function formatActivityResult(msg, sText)
+	local sMode = msg.mode or "";
+	if (sMode ~= "chatresult_success") and (sMode ~= "chatresult_failure") then
+		return false;
+	end
+	return sText:match("^'.-' activity result") and true or false;
 end
 
 -- A creature's spell by name, across its spell classes and levels.

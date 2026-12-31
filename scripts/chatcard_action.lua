@@ -235,7 +235,7 @@ end
 -- A partial update addressed to this card by its sCardId
 -- (ChatCardsManager.sendCardActionDone): one action's outcome, on every
 -- client that shows the card.
-local _tUpdatableFields = { "sOutcome", "sLine1", "sLine2", "sMods", "sFormula" };
+local _tUpdatableFields = { "sOutcome", "sLine1", "sLine2", "sMods", "sFormula", "sResult1" };
 
 function updateCard(msg)
 	if not _tData then

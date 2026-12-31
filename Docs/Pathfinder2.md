@@ -6,10 +6,9 @@ Living document for what ChatCards supports on the Pathfinder 2E ruleset
 `ChatCardsManager.isRuleset("PFRPG2")`. Written against PFRPG2 release 21c
 (2026-10-06).
 
-**Status: phase 2 of 4 in progress.** Phase 1 (roll, damage, applied and
-notice cards) is done and verified in FG. Phase 2 so far: spell cards with
-action rows. Still to come in phase 2: activities, NPC abilities and
-activity result texts. Phase 3 adds card buttons: roll damage from a
+**Status: phase 2 of 4 done.** Phase 1 (roll, damage, applied and notice
+cards) and phase 2 (spell and activity cards with action rows, activity
+result texts) are done and verified in FG. Phase 3 adds card buttons: roll damage from a
 Strike, apply effects by degree, the PCRL save prompt, recovery check and
 Dying buttons, and a Hero Point reroll in the card's radial menu. Phase 4
 is polish. Card buttons only offer an action to whoever may take it;
@@ -36,6 +35,8 @@ automatically.
 | Hero Points | System card | "Valeros gains a Hero Point." (party sheet), "… now has no Hero Points.", "Valeros spends a Hero Point." (double-click on the sheet) |
 | Effect ends / Frightened counts down / weaker persistent damage refused | Effect card | "The effect **Frightened: 2** on **Valeros** was reduced to Frightened: 1." / "… ended." / "… was not applied: a higher value exists." |
 | Spell cast (the sheet's Cast button, or the spell name's use button) | Power card | Title from the spell, with the cost when it spent Focus Points ("Elemental Toss (1 Focus Point)"). Folded description: Range / Area / Targets / Defense / Duration line, the effect text, Heightened. One row per rollable piece, rolled through `SpellManager.onSpellAction` like the sheet: Attack ("Ranged Spell +7", the real bonus), Save ("Ref DC 17 (B)"), Damage, Heal, Effect, Check. Row results: attack total tinted by hit/miss, each target's save total (green = saved, "Crit" on criticals, hidden from players as SHRR hides the save result), damage/heal total, ✓ for an applied effect, "DC 17" for an untargeted save. NPC casts are GM-only |
+| Activity use (the activity's use button: "Activity used = …") | Power card | Same card as a spell, sent by the host for the acting player (header names the player). Folded description: action cost and traits, Trigger, Requirements, the text, the four degrees. Rows as for spells; an action that applies on one degree says so ("Heal 4d8 (Critical Success)", "Prone (Failure or worse)"). Check rows read "Medicine DC 15" and get the check's total |
+| Activity result text (`chatresult_*`, actions set to show it) | On the roll card | A "Result:" line with the activity's text for the degree (a critical falling back to its plain degree), added by the host with the degree; the chat message is dropped |
 | Spell save with no target | Roll card | Title "Reflex Save", the spell, "17 / DC" in the result box, Basic / DC Effects / trait pills. Replaces PF2's `[SAVE VS]` line, which the d20 SAVE tag dropped |
 | Everything else | Core cards | Generic rolls, effects applied/expired, table rolls, speech, story, system notices |
 
@@ -64,6 +65,9 @@ roll's own text never shows twice.
 | Result handler `spellsave` (around `ActionSpell.onSpellSave`) | Targeted: the original (the target's save prompt). Untargeted: the DC card, and "DC n" into a card row |
 | `ChatCardsCore.setPowerActionHandler` | The power card's rows: icon, text, tooltip and roll for PF2's action nodes (`getSpellActionIcon/Text/Tooltip`, `performSpellAction`); `setPowerRowBuilder` splits a cast into Attack and Save rows (subrolls `atk` / `save`) |
 | `ChatCardsCore.setPowerDescriptionBuilder` | The folded description from PF2's spell fields |
+| Message formatter `Activity used = ` | The activity's use message (sent with a shortcut to the activity) becomes `sendPowerCard` from the host; every client drops the message |
+| `ChatCardsCore.setPowerNameFormatter` | NPC spell names, stored in lower case, are capitalised on the card |
+| `getActivityResultText` (in `onApplyVsDC` / `onApplySave`) | The activity result text, rebuilt from the action node like the ruleset does, rides the host's card update as `sResult1` |
 | `ChatCardsManager.registerDescMarkTypes` | `castsave` / `spellsave` carry the row marker in their desc to the target's save, which reports into the Save row from the save builder |
 
 Both notify functions are called unqualified from their own script, which
@@ -107,10 +111,11 @@ card ids in a short list that `addCard` drains.
 
 ## Known gaps
 
-- Activities (`manager_pc_activities`), NPC abilities and activity result
-  texts (`chatresult_*` modes) are still phase 2 work. A spell used through
-  an action that is not on a spell node (item, feat) gets a card only if
-  its node holds the `actions` list two levels up.
+- NPC abilities have no announcement of their own: PF2 rolls the attacks,
+  damage, saves and effects clicked in the ability text, which get their
+  roll cards.
+- An NPC's spell DC is 0 (on the card and in the save) until its sheet's
+  Spells tab has been shown once: the ruleset computes it in that tab.
 - A multi-target damage/heal card names only the first target.
 - Visibility follows the ruleset: NPC AC and DCs never reach players;
   outcomes follow SHRR (and the target's visibility) for Strikes, saves and
@@ -136,6 +141,11 @@ card ids in a short list that `addCard` drains.
   Point cost, Attack row "Ranged Spell +7" reporting a miss, unfolded
   description), Bless (Effect row on two targets, ✓), Heal (Heal row on two
   targets).
+- Activity cards verified in FG: Treat Wounds (Check row against Arabus,
+  total in the row, "Result:" line on a critical success; degree labels on
+  the Heal/Damage rows). NPC spells: Goblin Pyro's Breathe Fire (Save row
+  against Arabus) and Grease (title capitalised, description with list
+  items and "Cast (2 actions)").
 - Not yet verified in play: what a connected player client actually shows
   and card/update ordering over the network (needs a second client),
   secret (dice-tower) skill actions.

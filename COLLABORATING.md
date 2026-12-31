@@ -95,7 +95,9 @@ commits, commit messages prefixed with the branch name).
   outside CoreRPG's power plumbing: `setPowerActionHandler` (a row's icon,
   text, tooltip and roll; `PowerActionManagerCore` by default) and
   `setPowerDescriptionBuilder` (the folded description from the system's
-  own fields).
+  own fields), `setPowerNameFormatter` (how a stored power name shows).
+  `sendPowerCard`'s `sUser` names the player when the host sends a card
+  for them. Action cards take `sResult1` in host updates (a "Result:" line).
 - **`scripts/chatcards_5e.lua`** (`ChatCards5E`) — the 5E adapter, and the
   template for adapters to other systems. Gates itself on
   `ChatCardsManager.isRuleset("5E")` — the action-manager globals it hooks

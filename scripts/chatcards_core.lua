@@ -313,13 +313,23 @@ end
 -- sheet button). sPowerClass names the windowclass the card's title link
 -- opens when the sender knows a better one than the adapter default
 -- (Daggerheart's sheet rows open a different class per node kind).
-function sendPowerCard(rActor, nodePower, bSecret, sPowerClass, sTitleSuffix)
+-- How a system shows a power's stored name on the card (PFRPG2's NPC spells
+-- are stored in lower case).
+local _fPowerNameFormatter = nil;
+function setPowerNameFormatter(fn)
+	_fPowerNameFormatter = fn;
+end
+
+function sendPowerCard(rActor, nodePower, bSecret, sPowerClass, sTitleSuffix, sUser)
 	if not nodePower then
 		return false;
 	end
 	local sPowerName = StringManager.trim(DB.getValue(nodePower, "name", ""));
 	if sPowerName == "" then
 		return false;
+	end
+	if _fPowerNameFormatter then
+		sPowerName = _fPowerNameFormatter(sPowerName, nodePower) or sPowerName;
 	end
 	-- What the use cost, when the system says (PFRPG2's "1 Focus Point").
 	if (sTitleSuffix or "") ~= "" then
@@ -339,7 +349,8 @@ function sendPowerCard(rActor, nodePower, bSecret, sPowerClass, sTitleSuffix)
 		sActorNode = rActor and ActorManager.getCreatureNodeName(rActor) or "",
 		-- The header's player line, as on the roll cards: the card is sent
 		-- by the acting client.
-		sSub = Session.IsHost and "Gamemaster" or (Session.UserName or ""),
+		-- sUser names the player when the host sends the card for them.
+		sSub = sUser or (Session.IsHost and "Gamemaster" or (Session.UserName or "")),
 		sPower = sPowerName,
 		sDesc = getPowerDescription(nodePower),
 		-- For the card's action rows. A path, not data: each receiving
