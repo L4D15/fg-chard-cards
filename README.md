@@ -112,8 +112,9 @@ tools/build.sh               # builds dist/ChatCards.ext and copies it into FG's
 tools/build.sh --no-deploy   # build only
 ```
 
-The target defaults to `~/.smiteworks/fgdata/extensions`; set `FG_EXTENSIONS`
-to point elsewhere (e.g. on Windows/macOS). Release CI runs the same script.
+The target defaults to FG's stock data folder — `~/SmiteWorks/Fantasy Grounds/extensions`
+on macOS, `~/.smiteworks/fgdata/extensions` on Linux; set `FG_EXTENSIONS` to
+point elsewhere (Windows, or a moved data folder). Release CI runs the same script.
 
 Implementation details — architecture, code conventions, how to add a
 ruleset adapter, restyling — live in [COLLABORATING.md](COLLABORATING.md).
