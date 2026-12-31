@@ -9,8 +9,10 @@
 # the built package. Never clone the repo into the extensions folder: FG would
 # load the working tree (Design/, Docs/, .git) as the extension.
 #
-# FG_EXTENSIONS overrides the target folder. The default is the Linux data
-# folder; on Windows/macOS point it at <FG data folder>/extensions.
+# FG_EXTENSIONS overrides the target folder. The default is FG's stock data
+# folder: ~/SmiteWorks/Fantasy Grounds on macOS, ~/.smiteworks/fgdata on
+# Linux; on Windows (or a moved data folder) point it at
+# <FG data folder>/extensions.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,7 +20,7 @@ deploy=true
 for arg in "$@"; do
   case "$arg" in
     --no-deploy) deploy=false ;;
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -106,7 +108,11 @@ fi
 
 $deploy || exit 0
 
-target="${FG_EXTENSIONS:-$HOME/.smiteworks/fgdata/extensions}"
+case "$(uname -s)" in
+  Darwin) default_target="$HOME/SmiteWorks/Fantasy Grounds/extensions" ;;
+  *) default_target="$HOME/.smiteworks/fgdata/extensions" ;;
+esac
+target="${FG_EXTENSIONS:-$default_target}"
 if [ ! -d "$target" ]; then
   echo "FG extensions folder not found: $target (set FG_EXTENSIONS)" >&2
   exit 1
