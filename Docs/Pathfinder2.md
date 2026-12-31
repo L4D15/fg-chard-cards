@@ -1,0 +1,116 @@
+# Pathfinder 2E adapter
+
+Living document for what ChatCards supports on the Pathfinder 2E ruleset
+(PFRPG2) and how the adapter is wired. Adapter script:
+`scripts/chatcards_pf2.lua` (`ChatCardsPF2`), gated on
+`ChatCardsManager.isRuleset("PFRPG2")`. Written against PFRPG2 release 21c
+(2026-10-06).
+
+**Status: phase 1 of 4** — roll, damage, applied and notice cards. Still to
+come: spell/activity power cards with action rows (phase 2), card buttons
+(phase 3: roll damage from a Strike, apply effects by degree, the PCRL save
+prompt, recovery check and Dying buttons, a Hero Point reroll in the card's
+radial menu) and polish (phase 4). Card buttons only offer an action to whoever
+may take it; nothing is applied on its own, even where the rules say it happens
+automatically.
+
+## What gets a card
+
+| In game | Card | Notes |
+| --- | --- | --- |
+| Strike / spell attack / combat maneuver | Roll card | Title "Melee Strike", "Ranged Strike", "Spell Attack" or "Combat Maneuver". "Target: Goblin (AC 18)". Modifier line: weapon bonus, Effects, MAP, range or volley penalty. Outcome Critical Hit / Hit / Miss / Critical Miss (only against a target, as in the ruleset). Pills: Nat 20 / Nat 1, Off-guard, Cover (lesser/greater), Concealed, Hidden, Blinded, Dazzled, Agile, Keen, Volley, the flat check DC a hit needs, and the weapon traits that change the roll or the hit (Agile, Backstabber, Deadly, Fatal, Forceful, Sweep, Volley…; the rest stay on the sheet). Strike 2/3 from the sheet show the MAP the stored total already includes (-5/-10, -4/-8 agile) |
+| Miss-chance flat check (concealed DC 5, hidden DC 11) | Roll card | Title "Flat Check", "DC: 5 (Concealed)", the weapon, outcome Hit / Critical Hit / Miss |
+| Skill and Perception checks | Roll card | Title "Athletics Check". "DC: 18" and the degree of success when the roll had a DC (the GM's action DC or the party sheet's). Pills: Nat 20/1, proficiency rank, Assurance, Assist, degree changes from SKILLRESULT effects |
+| Initiative | Roll card | Title "Initiative", the skill it was rolled with on the modifier line, proficiency pill |
+| Ability checks (party sheet) | Roll card | Title "Strength Check", DC and degree |
+| Saving throw | Roll card | Title "Reflex Save", "DC: 22 vs Mage" for a save against a caster, degree. Pills: Nat 20/1, Basic, proficiency, the effect's traits. The host has the last word (Evasion, Improved Evasion, SAVERESULT effects, what the degree means for a basic save): it rewrites the card's outcome and adds Evasion / Half Damage / No Damage / Double Damage pills |
+| Skill actions vs DC (Demoralize, Trip, Recall Knowledge…) | Roll card | Title from the action, "Target: Goblin" (or "Intimidation vs. Will"), modifier line, proficiency, MAP and trait pills. The degree arrives from the host, which works out the DC from the target's defense |
+| Flat checks (persistent damage, NPC automation) | Roll card | "DC: 15", "Persistent damage: 1d6 fire", degree, Ends pill when the effect ends |
+| Recovery check (dying PC) | Roll card | "DC: 12", degree. Pills: Dying 2->1, Stable, Wounded 0->1, Dead! |
+| Damage roll | Damage card | Title "Damage" or "Critical Damage", weapon/spell and formula, per-type totals on the modifier line ("Slashing 9 · Slashing (critical) 6"). Pills: Critical, Deadly d8, Fatal d10, Half, Not Critical, Persistent 1d6 fire. Result drags onto a token to apply it, like native chat |
+| Healing / temporary HP / shield repair | Heal card | Same shape; the pill names what is restored |
+| Damage / healing applied | Applied card | "**Goblin** takes **12 damage**." / "recovers **8 HP**" / "gains **5 temporary HP**". Chips: the health status (Dying, Heavy…) first, then Shield Destroyed/Broken, Immune, Resisted, Weakness, No Damage / Half / Double (from a basic save), Shield Block, Shield absorbed, Temp HP absorbed, Not wounded. Notes: shield HP, excess damage, effect bonuses, Fast healing / Regeneration. The players' short copy reads "takes damage" |
+| Turn | System card | "Turn advanced. Is Valeros turn (Speed 25 ft.)" plus the effect lines with the RSHE option |
+| Hero Points | System card | "Valeros gains a Hero Point." (party sheet), "… now has no Hero Points.", "Valeros spends a Hero Point." (double-click on the sheet) |
+| Effect ends / Frightened counts down / weaker persistent damage refused | Effect card | "The effect **Frightened: 2** on **Valeros** was reduced to Frightened: 1." / "… ended." / "… was not applied: a higher value exists." |
+| Everything else | Core cards | Generic rolls, effects applied/expired, table rolls, speech, story, system notices |
+
+## How it is wired
+
+PF2 decides most degrees of success inside its result handlers and prints
+them into chat text, often in a second message sent from the host. The
+adapter keeps its d20 rolls on the core's generic path and fills their cards
+with `ChatCardsCore.setRollCardBuilder` (`buildRollCard`, one builder per
+roll type): it runs after the roll resolved, with `rRoll` mutated by the
+ruleset (`sResult`, `sSaveResult`, `aMessages`, `nTarget`) and the messages
+the handler sent. The card supersedes those messages (`sSupersede*`), so the
+roll's own text never shows twice.
+
+| Seam | What it captures |
+| --- | --- |
+| `ChatCardsCore.setRollCardBuilder` | Every roll type except damage/heal: attack, grapple, critconfirm, misschance, skill, init, ability, save, vsdc, flatcheck, recovery |
+| `ActorManager2.getDefenseValue` (wrap) | The attack's AC (plus the defender's DEF effects, as `onAttack` adds them): the ruleset keeps it in a local. Stashed keyed by the roll table |
+| `ActionSave.notifyApplySave` (wrap, roller) | Mints the save card's id (`rRoll.sCCCardId`) and lets it ride the desc to the host as `[CCCARD id]` (the OOB carries the desc, not custom fields) |
+| `ActionSave.applySave` (wrap, host) | Strips the marker, runs the ruleset's resolution with `ActionsManager.outputResult` captured, and rewrites the card (`ChatCardsManager.sendCardFieldsUpdate`): final degree plus Evasion / damage pills. Sent to everyone only when the ruleset shows the result line to players (`getShowResultToPlayer`, not a dice-tower roll) |
+| `ActionVsDC.notifyApplyVsDC` / `applyVsDC` (wraps) | Same as saves: the marker rides the `sDesc` argument; the degree closes the host's result line, unbracketed |
+| Result handlers `damage` / `heal` (re-registered around `ActionDamage.onDamage` / `ActionHeal.onHeal`) | Card before resolution (the roll precedes its applied card), once per roll: the ruleset resolves a multi-target roll once per target and prints it for the first |
+| Message formatters | Applied damage/healing, PF2's turn line, Hero Points, PF2's effect notices |
+
+Both notify functions are called unqualified from their own script, which
+resolves through the package table, so the wraps are seen (the same holds
+for the apply functions their OOB handlers call).
+
+The update can outrun the card it rewrites (the host may resolve before the
+roller's card reaches it), so `ChatCardsManager` keeps updates for unknown
+card ids in a short list that `addCard` drains.
+
+## Message vocabulary registered
+
+- **Roll tags**: `CM`, `RECOVERY`, `FLAT`, `ABILITY` (on top of the
+  d20-family defaults). `CAST` is left alone until the power cards exist
+  (phase 2): it is the spell-cast announcement.
+- **Skip patterns**: the attack result line (`Attack (M) (Longsword) [25] ->
+  [at Goblin] [HIT]` and the players' short copy), the save result line
+  (`[Valeros] Save [18] -> [vs Mage] [SUCCESS]`) and the skill-action result
+  line (contains `[SKILL]` or `[VsDC]` and the total in brackets).
+- **Formatters**: `Damage|Shared Damage|Heal|Temporary hit points|Fast
+  healing|Regeneration [n] -> [to X]` (applied card), `[TURN] X - SPEED: n`,
+  the `distributed_heropoints_*` and "is using a Hero Point" texts, and
+  `Effect ['X'] -> [ENDS]` / `[VALUE REDUCED]` / `[HIGHER VALUE EXISTS]`.
+
+## Ruleset facts worth remembering (from the pak)
+
+- `GameSystem.getd20CheckResult(nDie, nTotal, nDC, nCrit)` returns
+  "CRITICAL SUCCESS" / "SUCCESS" / "FAILURE" / "CRITICAL FAILURE" (or "").
+  Attacks map it to `rRoll.sResult` crit / hit / miss / fumble.
+- The attack's main message never carries the outcome: `applyAttack` (host,
+  via the `applyatk` OOB) prints it as a separate line, only with a target.
+- The skill check's DC is deliberately not printed (players should not see
+  it), but `rRoll.nTarget` holds it on the roller. The card shows it.
+- With "players roll PC saves" (PCRL) the save's DC lives only on the host
+  (`EffectManagerPFRPG2.getPCRollDC`); the roller's card shows no outcome
+  until the host's update.
+- Persistent damage is taken out of the damage roll (`rRoll.sPERSEffects`)
+  and applied as `PERS:` effects when the damage lands; a chat drag loses it.
+- Dying, wounded and doomed are not applied on damage by the ruleset;
+  recovery checks move dying/wounded on the sheet.
+
+## Known gaps
+
+- Spell and activity use, `[SAVE VS]` announcements without a target and
+  activity result texts (`chatresult_*` modes) are phase 2. The untargeted
+  `[SAVE VS]` message is currently dropped by the d20 `SAVE` roll tag.
+- Cards show outcomes even with results hidden from players (SHRR), except
+  for the host-resolved saves and skill actions, which respect it — the same
+  as the 5E adapter for attacks.
+- Shield repair, stored/combined damage and XP awards stay plain notices.
+- Rerolled damage (`reroll*` types) is not re-carded (as on Daggerheart).
+- Verified in FG (Kingmaker, host, via the fg-bridge test bridge): PC
+  Strikes 1-3 against a target (AC, outcome, MAP, traits), NPC Strike (Nat
+  20, Critical Hit), weapon damage and the applied card, skill check,
+  initiative, saves (plain and against a caster's DC, with Basic) and a
+  recovery check (Dying 1->2).
+- Not yet verified in play: card/update ordering for host-resolved rolls
+  over the network (needs a player client), skill actions vs DC
+  (Demoralize), critical damage, drag-to-apply of PF2 damage from a card,
+  secret (dice-tower) skill actions, SHRR on.

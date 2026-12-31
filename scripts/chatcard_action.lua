@@ -235,8 +235,26 @@ end
 -- A partial update addressed to this card by its sCardId
 -- (ChatCardsManager.sendCardActionDone): one action's outcome, on every
 -- client that shows the card.
+local _tUpdatableFields = { "sOutcome", "sLine1", "sLine2", "sMods", "sFormula" };
+
 function updateCard(msg)
-	if not _tData or ((msg.sActionDone or "") == "") then
+	if not _tData then
+		return;
+	end
+	-- Rewritten fields (ChatCardsManager.sendCardFieldsUpdate): the card is
+	-- redrawn from its merged data; action state lives apart and survives.
+	if msg.sFields == "1" then
+		for _, sKey in ipairs(_tUpdatableFields) do
+			if msg[sKey] then
+				_tData[sKey] = msg[sKey];
+			end
+		end
+		if (msg.sAddTags or "") ~= "" then
+			_tData.sTags = ((_tData.sTags or "") ~= "") and (_tData.sTags .. ";" .. msg.sAddTags) or msg.sAddTags;
+		end
+		setData(_tData);
+	end
+	if (msg.sActionDone or "") == "" then
 		return;
 	end
 	local sSpec = msg.sActionKey or "";
@@ -265,10 +283,13 @@ function renderBody(t)
 	local sOutcome = t.sOutcome or "";
 	-- Spanish too (Mothership en español): "Fallo crítico", "¡Pánico!",
 	-- "Éxito crítico", "Superada".
+	-- PF2's Strikes read "Critical Hit" / "Hit" / "Miss" / "Critical Miss".
 	if sOutcome:match("Failure") or sOutcome:match("^Fumble") or sOutcome:match("^Panic")
+			or sOutcome:match("Miss$")
 			or sOutcome:match("^Fallo") or sOutcome:match("Pánico") then
 		outcome.setFont(ChatCardsTheme.font("cc_failure"));
 	elseif sOutcome:match("^Success") or sOutcome:match("^Critical") or sOutcome:match("^Passed")
+			or sOutcome:match("^Hit")
 			or sOutcome:match("^Éxito") or sOutcome:match("^Superada") then
 		outcome.setFont(ChatCardsTheme.font("cc_success"));
 	else

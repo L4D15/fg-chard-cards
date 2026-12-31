@@ -1,0 +1,1066 @@
+--
+-- ChatCards: Pathfinder 2E (PFRPG2) adapter.
+-- PF2 resolves almost every d20 roll into one of four degrees of success
+-- (GameSystem.getd20CheckResult: +-10 from the DC, a natural 20/1 one step
+-- up/down) and prints the degree either into the roll's own message
+-- (checks, flat checks, recovery checks) or into a separate result line the
+-- host sends (attacks, saves, skill actions vs DC). This adapter keeps its
+-- d20 rolls on the core's generic path and fills their cards from the
+-- resolved roll and its messages (ChatCardsCore.setRollCardBuilder); where
+-- only the host knows the DC (a save against a spell, a skill action against
+-- a target's defense), the roller's card carries an id and the host rewrites
+-- its outcome once resolved (ChatCardsManager.sendCardFieldsUpdate).
+-- Damage and healing card from their result handlers, before the apply.
+-- Details: Docs/Pathfinder2.md.
+--
+
+-- The id a host-resolved roll's card is filed under rides the desc to the
+-- host as a bracketed tag (the OOBs carry the desc, not custom fields).
+local CARD_TAG = "CCCARD";
+
+local _fGetDefenseValue = nil;
+local _fNotifyApplySave = nil;
+local _fApplySave = nil;
+local _fNotifyApplyVsDC = nil;
+local _fApplyVsDC = nil;
+
+-- The last attack defense ActorManager2.getDefenseValue worked out, keyed by
+-- the roll it was for: the ruleset keeps the AC in a local of onAttack.
+local _tLastDefense = nil;
+
+local _tDegrees = {
+	["CRITICAL SUCCESS"] = "Critical Success",
+	["SUCCESS"] = "Success",
+	["FAILURE"] = "Failure",
+	["CRITICAL FAILURE"] = "Critical Failure",
+};
+local _tStrikeOutcomes = {
+	crit = "Critical Hit",
+	hit = "Hit",
+	miss = "Miss",
+	fumble = "Critical Miss",
+};
+local _tProficiencies = {
+	Untrained = true, Trained = true, Expert = true, Master = true, Legendary = true,
+};
+-- Situational tags modAttack writes into the attack desc, as pills.
+local _tAttackSituations = {
+	{ sPattern = "%[OG%]", sText = "Off-guard", sStyle = "positive" },
+	{ sPattern = "%[LCOVER%]", sText = "Lesser Cover", sStyle = "negative" },
+	{ sPattern = "%[GCOVER%]", sText = "Greater Cover", sStyle = "negative" },
+	{ sPattern = "%[COVER%]", sText = "Cover", sStyle = "negative" },
+	{ sPattern = "%[CONCEAL%]", sText = "Concealed", sStyle = "negative" },
+	{ sPattern = "%[HIDDEN%]", sText = "Hidden", sStyle = "negative" },
+	{ sPattern = "%[BLINDED%]", sText = "Blinded", sStyle = "negative" },
+	{ sPattern = "%[DAZZLED%]", sText = "Dazzled", sStyle = "negative" },
+	{ sPattern = "%[AGILE%]", sText = "Agile" },
+	{ sPattern = "%[KEEN%]", sText = "Keen" },
+	{ sPattern = "%[VOLLEY", sText = "Volley", sStyle = "negative" },
+	{ sPattern = "%[BEYOND MAX RANGE", sText = "Beyond Range", sStyle = "negative" },
+};
+
+-- Weapon traits worth a tag on a Strike: the ones that change the roll or
+-- what a hit/crit does. The rest (finesse, thrown, versatile...) are sheet
+-- detail and only crowd the card.
+local _tStrikeTraits = {
+	["agile"] = true, ["backstabber"] = true, ["deadly"] = true, ["fatal"] = true,
+	["forceful"] = true, ["sweep"] = true, ["volley"] = true, ["nonlethal"] = true,
+	["propulsive"] = true, ["backswing"] = true, ["razing"] = true, ["concussive"] = true,
+};
+
+function onInit()
+	-- Adapter gate: the action-manager globals below share names with other
+	-- d20 rulesets (5E's ActionAttack, ActionSave...) but not signatures.
+	if not ChatCardsManager.isRuleset("PFRPG2") then
+		return;
+	end
+
+	-- Damage and healing card from their result handlers (before the
+	-- apply, once per roll); every other roll rides the core's generic
+	-- card, filled in by buildRollCard.
+	ChatCardsCore.registerDedicatedRollTypes({ "damage", "heal" });
+	ChatCardsCore.setRollCardBuilder(buildRollCard);
+	ActionsManager.registerResultHandler("damage", onDamageRoll);
+	ActionsManager.registerResultHandler("heal", onHealRoll);
+
+	-- Vocabulary. Roll messages are superseded by their cards anyway; the
+	-- tags cover copies that arrive on their own (a combat maneuver's "[CM]").
+	ChatCardsManager.registerRollTags({ "CM", "RECOVERY", "FLAT", "ABILITY" });
+	-- Result lines with no bracketed label in front: the attack's
+	-- ("Attack (M) (Longsword) [25] -> [at Goblin] [HIT]", the players'
+	-- short copy without the total), the save's ("[Valeros] Save [18] ->
+	-- [vs Mage] [SUCCESS]") and a skill action's ("Demoralize [Intimidation
+	-- vs. will] [SKILL] ... [21] -> [at Goblin] SUCCESS", "[VsDC]" once the
+	-- host rewrote it against a defense). Their cards carry the outcome.
+	ChatCardsManager.registerSkipPatterns({
+		"^Attack.-%->%s*%[at ",
+		"^%[[^%]]+%] Save[%s%[%]%d]*%->",
+		"%[SKILL%].*%[%-?%d+%]",
+		"%[VsDC%].*%[%-?%d+%]",
+	});
+	ChatCardsManager.registerMessageFormatter(formatApplyMessage);
+	ChatCardsManager.registerMessageFormatter(formatTurnMessage);
+	ChatCardsManager.registerMessageFormatter(formatHeroPointMessage);
+	ChatCardsManager.registerMessageFormatter(formatEffectMessage);
+
+	-- The attack's defense value, for the card's "vs AC" (called qualified
+	-- from ActionAttack.onAttack).
+	if ActorManager2 and ActorManager2.getDefenseValue then
+		_fGetDefenseValue = ActorManager2.getDefenseValue;
+		ActorManager2.getDefenseValue = onGetDefenseValue;
+	end
+	-- Host-resolved rolls. Both notify functions are called unqualified from
+	-- their own script, which resolves through the package table, so the
+	-- wraps are seen; so are the apply functions the OOB handlers call.
+	if ActionSave and ActionSave.notifyApplySave and ActionSave.applySave then
+		_fNotifyApplySave = ActionSave.notifyApplySave;
+		ActionSave.notifyApplySave = onNotifyApplySave;
+		_fApplySave = ActionSave.applySave;
+		ActionSave.applySave = onApplySave;
+	end
+	if ActionVsDC and ActionVsDC.notifyApplyVsDC and ActionVsDC.applyVsDC then
+		_fNotifyApplyVsDC = ActionVsDC.notifyApplyVsDC;
+		ActionVsDC.notifyApplyVsDC = onNotifyApplyVsDC;
+		_fApplyVsDC = ActionVsDC.applyVsDC;
+		ActionVsDC.applyVsDC = onApplyVsDC;
+	end
+end
+
+--
+--	ROLL CARDS (the core's generic path)
+--
+
+local _tBuilders = {};
+
+-- Called by ChatCardsCore after the roll resolved, with the messages its
+-- handler sent; returns the card's extra fields.
+function buildRollCard(rSource, rTarget, rRoll, tMessages)
+	local fBuild = _tBuilders[rRoll.sType or ""];
+	if not fBuild then
+		return {};
+	end
+	return fBuild(rSource, rTarget, rRoll, tMessages) or {};
+end
+
+-- The text of the roll's own message (the first one its handler sent).
+local function getRollMessageText(rRoll, tMessages)
+	for _, msg in ipairs(tMessages or {}) do
+		if (msg.text or "") ~= "" then
+			return msg.text;
+		end
+	end
+	return rRoll.sDesc or "";
+end
+
+-- "[CRITICAL SUCCESS]" (or the vsdc line's bare "CRITICAL SUCCESS") -> the
+-- card's outcome words.
+function readDegree(sText)
+	sText = sText or "";
+	for _, sDegree in ipairs({ "CRITICAL SUCCESS", "CRITICAL FAILURE", "SUCCESS", "FAILURE" }) do
+		if sText:find(sDegree, 1, true) then
+			return _tDegrees[sDegree];
+		end
+	end
+	return "";
+end
+
+function degreeStyle(sOutcome)
+	if (sOutcome or ""):match("Failure$") or (sOutcome or ""):match("Miss$") then
+		return "negative";
+	elseif (sOutcome or "") ~= "" then
+		return "positive";
+	end
+	return "";
+end
+
+-- Natural 20 / natural 1 on the kept d20: they shift the degree, so they
+-- earn a pill of their own.
+function getNatTag(rRoll)
+	for _, vDie in ipairs(rRoll.aDice or {}) do
+		if (type(vDie) == "table") and not vDie.dropped and tostring(vDie.type or ""):match("d20$") then
+			if vDie.result == 20 then
+				return { sText = "Nat 20", sStyle = "positive" };
+			elseif vDie.result == 1 then
+				return { sText = "Nat 1", sStyle = "negative" };
+			end
+			return nil;
+		end
+	end
+	return nil;
+end
+
+-- "[Trained]" and friends, as written by the skill/save/init roll builders.
+function getProficiency(sDesc)
+	for sProf in (sDesc or ""):gmatch("%[(%a+)%]") do
+		if _tProficiencies[sProf] then
+			return sProf;
+		end
+	end
+	return nil;
+end
+
+-- "[TRAITS attack, auditory]" -> { "Attack", "Auditory" }.
+function getTraits(sDesc)
+	local tTraits = {};
+	local sTraits = (sDesc or ""):match("%[TRAITS ([^%]]*)%]");
+	for _, sTrait in ipairs(StringManager.splitByPattern(sTraits or "", ",", true)) do
+		sTrait = StringManager.trim(sTrait);
+		if sTrait ~= "" then
+			-- Capitalize words, not units: "Thrown 10 ft.", "Deadly d10".
+			table.insert(tTraits, (sTrait:gsub("(%a)([%w]*)", function(sFirst, sRest)
+				local sWord = sFirst .. sRest;
+				if sWord:match("^d%d") or (sWord == "ft") then
+					return sWord;
+				end
+				return sFirst:upper() .. sRest;
+			end)));
+		end
+	end
+	return tTraits;
+end
+
+-- "[DC 5]" style degree changers from SKILLRESULT/SAVERESULT effects.
+function getDegreeEffectTag(sText)
+	local sChange = (sText or ""):match("%[%s*([%+%-]?%d+) DEGREE OF SUCCESS EFFECT");
+	if sChange then
+		local nChange = tonumber(sChange) or 0;
+		return { sText = string.format("Degree %+d", nChange), sStyle = (nChange > 0) and "positive" or "negative" };
+	end
+	return nil;
+end
+
+-- The roll's modifier itemized: the source's own bonus, then the bracketed
+-- adjustments the ruleset wrote into the desc ([EFFECTS +2], MAP, range).
+-- Dice effects ("[EFFECTS 1d4+2]") are listed but not subtracted: their
+-- dice are separate from nMod.
+function buildModBreakdown(rRoll, sSourceLabel, sExtraText)
+	local sText = (rRoll.sDesc or "") .. " " .. (sExtraText or "");
+	local tSegments = {};
+	local nListed = 0;
+	local function add(sLabel, sValue)
+		local nValue = tonumber(sValue);
+		local sShown = sValue;
+		if nValue then
+			nListed = nListed + nValue;
+			sShown = string.format("%+d", nValue);
+		end
+		table.insert(tSegments, {
+			sText = sLabel .. " " .. sShown,
+			sStyle = sShown:match("^%-") and "negative" or "positive",
+		});
+	end
+	for sValue in sText:gmatch("%[EFFECTS ([^%]]+)%]") do
+		add("Effects", StringManager.trim(sValue));
+	end
+	local sMAP = sText:match("%[MULTI ATK #%d: ([%+%-]?%d+)%]");
+	if not sMAP then
+		-- PC sheet Attack 2/3 store the total with MAP baked in and only
+		-- say "[ATTACK #2 (M)]": derive the standard penalty.
+		local nOrder = tonumber(sText:match("^%[ATTACK #(%d)") or sText:match("^%[CM #(%d)") or "");
+		if nOrder and (nOrder > 1) then
+			local nStep = sText:match("%[AGILE%]") and 4 or 5;
+			sMAP = tostring(-nStep * math.min(nOrder - 1, 2));
+		end
+	end
+	if sMAP then
+		add("MAP", sMAP);
+	end
+	local sRange = sText:match("%[RANGE ([%+%-]?%d+)%]");
+	if sRange then
+		add("Range", sRange);
+	end
+	local sVolley = sText:match("%[VOLLEY ([%+%-]?%d+)%]");
+	if sVolley then
+		add("Volley", sVolley);
+	end
+	if ((sSourceLabel or "") == "") then
+		sSourceLabel = "Base";
+	end
+	table.insert(tSegments, 1, { sText = string.format("%s %+d", sSourceLabel, (rRoll.nMod or 0) - nListed) });
+	return ChatCardsManager.encodeTags(tSegments);
+end
+
+-- The label after a roll's leading tags: "[SKILL] Athletics [Trained]" ->
+-- "Athletics", "[ATTACK #2 (M)] Longsword[Spell]" -> "Longsword".
+function getRollLabel(sDesc)
+	local s = (sDesc or ""):match("^([^\r\n]*)") or "";
+	s = s:gsub("^%[[^%]]*%]%s*", "");
+	s = s:gsub("%[[^%]]*%]", "");
+	return StringManager.trim(s);
+end
+
+-- Card id for a roll the host finishes (see onNotifyApplySave).
+local function takeCardMark(sDesc)
+	local sId = (sDesc or ""):match("%[" .. CARD_TAG .. " ([^%]]+)%]");
+	if not sId then
+		return nil, sDesc;
+	end
+	return sId, ((sDesc or ""):gsub("%s*%[" .. CARD_TAG .. " [^%]]+%]", ""));
+end
+
+-- Attack and combat maneuver: the degree is rRoll.sResult (only against a
+-- target; untargeted attacks have no outcome in PF2 either).
+_tBuilders.attack = function(rSource, rTarget, rRoll)
+	local sDesc = rRoll.sDesc or "";
+	local sLabel = getRollLabel(sDesc);
+	local sTitle;
+	if sDesc:match("^%[CM") then
+		sTitle = "Combat Maneuver";
+	elseif rRoll.bSpell or sDesc:match("%[Spell%]") then
+		sTitle = "Spell Attack";
+	else
+		local sRange = sDesc:match("^%[ATTACK[^%]]-%((%u)%)%]");
+		sTitle = (sRange == "R") and "Ranged Strike" or ((sRange == "M") and "Melee Strike" or "Strike");
+	end
+
+	local nDefense = nil;
+	if _tLastDefense and (_tLastDefense.rRoll == rRoll) then
+		nDefense = _tLastDefense.nDefense;
+	end
+	local tExtra = {
+		sTitle = sTitle,
+		sOutcome = _tStrikeOutcomes[rRoll.sResult or ""] or "",
+		sMods = buildModBreakdown(rRoll, sLabel, table.concat(rRoll.aMessages or {}, " ")),
+		tTags = {},
+	};
+	if rTarget then
+		tExtra.sLine1 = "Target: " .. ChatCardsManager.getActorName(rTarget)
+			.. (nDefense and (" (AC " .. nDefense .. ")") or "");
+	end
+	if nDefense then
+		tExtra.sFormula = ChatCardsManager.buildDiceFormula(rRoll.aDice, rRoll.nMod or 0) .. " vs " .. nDefense;
+	end
+
+	local tNat = getNatTag(rRoll);
+	if tNat then
+		table.insert(tExtra.tTags, tNat);
+	end
+	for _, tSituation in ipairs(_tAttackSituations) do
+		if sDesc:match(tSituation.sPattern) then
+			table.insert(tExtra.tTags, { sText = tSituation.sText, sStyle = tSituation.sStyle });
+		end
+	end
+	local sMissChance = table.concat(rRoll.aMessages or {}, " "):match("%[MISS CHANCE DC (%d+)%]");
+	if sMissChance then
+		table.insert(tExtra.tTags, { sText = "Flat Check DC " .. sMissChance, sStyle = "negative" });
+	end
+	local tSeen = {};
+	for _, tTag in ipairs(tExtra.tTags) do
+		tSeen[tTag.sText:lower()] = true;
+	end
+	for _, sTrait in ipairs(getTraits(sDesc)) do
+		local sKey = sTrait:lower();
+		if _tStrikeTraits[sKey:match("^(%a+)")] and not tSeen[sKey] then
+			tSeen[sKey] = true;
+			table.insert(tExtra.tTags, { sText = sTrait });
+		end
+	end
+
+	-- A power card's Attack row (phase 2's spell cards): total + degree.
+	local sEntry = tostring(rRoll.nTotal or 0);
+	if rRoll.sResult == "crit" then
+		sEntry = sEntry .. " Crit";
+	end
+	ChatCardsManager.sendActionResult(rRoll, "add", sEntry, degreeStyle(tExtra.sOutcome));
+	return tExtra;
+end
+_tBuilders.grapple = _tBuilders.attack;
+_tBuilders.critconfirm = _tBuilders.attack;
+
+-- The concealed/hidden flat check a hit triggers: it decides whether the
+-- hit stands.
+_tBuilders.misschance = function(rSource, rTarget, rRoll, tMessages)
+	local sText = getRollMessageText(rRoll, tMessages);
+	local sDC = sText:match("%[MISS CHANCE DC (%d+)%]") or "";
+	local sWhy = (sDC == "5") and "Concealed" or ((sDC == "11") and "Hidden" or "");
+	local sOutcome = "";
+	if sText:match("%[MISS%]%s*$") then
+		sOutcome = "Miss";
+	elseif sText:match("%[CRITICAL%]%s*$") then
+		sOutcome = "Critical Hit";
+	elseif sText:match("%[HIT%]%s*$") then
+		sOutcome = "Hit";
+	end
+	return {
+		sTitle = "Flat Check",
+		sLine1 = StringManager.trim("DC: " .. sDC .. ((sWhy ~= "") and (" (" .. sWhy .. ")") or "")),
+		sLine2 = getRollLabel(rRoll.sDesc),
+		sOutcome = sOutcome,
+		bNoModLine = true,
+	};
+end
+
+-- Skill and Perception checks; the DC (GM's action DC or the party sheet's)
+-- is rRoll.nTarget, the degree is in the message.
+_tBuilders.skill = function(rSource, rTarget, rRoll, tMessages)
+	local sText = getRollMessageText(rRoll, tMessages);
+	local sSkill = getRollLabel(rRoll.sDesc);
+	local tExtra = {
+		sTitle = ((sSkill ~= "") and sSkill or "Skill") .. " Check",
+		sMods = buildModBreakdown(rRoll, sSkill),
+		tTags = {},
+	};
+	if tonumber(rRoll.nTarget) then
+		tExtra.sLine1 = "DC: " .. rRoll.nTarget;
+		tExtra.sOutcome = readDegree(sText);
+	end
+	addCheckTags(tExtra.tTags, rRoll, sText);
+	return tExtra;
+end
+
+function addCheckTags(tTags, rRoll, sText)
+	local tNat = getNatTag(rRoll);
+	if tNat then
+		table.insert(tTags, tNat);
+	end
+	local sProf = getProficiency(rRoll.sDesc);
+	if sProf then
+		table.insert(tTags, { sText = sProf });
+	end
+	if (rRoll.sDesc or ""):match("%[ASSURANCE%]") then
+		table.insert(tTags, { sText = "Assurance" });
+	end
+	if (rRoll.sDesc or ""):match("%[ASSIST%]") then
+		table.insert(tTags, { sText = "Assist" });
+	end
+	local tDegree = getDegreeEffectTag(sText);
+	if tDegree then
+		table.insert(tTags, tDegree);
+	end
+end
+
+-- Initiative: rolled with a skill (Perception by default).
+_tBuilders.init = function(rSource, rTarget, rRoll)
+	local sSkill = (rRoll.sDesc or ""):match("%[SKILL:([^%]]+)%]") or "Perception";
+	local tExtra = {
+		sTitle = "Initiative",
+		sMods = buildModBreakdown(rRoll, sSkill),
+		tTags = {},
+	};
+	addCheckTags(tExtra.tTags, rRoll, "");
+	return tExtra;
+end
+
+-- Ability checks (party sheet): the DC is shown by the ruleset too.
+_tBuilders.ability = function(rSource, rTarget, rRoll, tMessages)
+	local sText = getRollMessageText(rRoll, tMessages);
+	local sAbility = getRollLabel(rRoll.sDesc);
+	local tExtra = {
+		sTitle = ((sAbility ~= "") and sAbility or "Ability") .. " Check",
+		sMods = buildModBreakdown(rRoll, sAbility),
+		tTags = {},
+	};
+	if tonumber(rRoll.nTarget) then
+		tExtra.sLine1 = "DC: " .. rRoll.nTarget;
+		tExtra.sOutcome = readDegree(sText);
+	end
+	addCheckTags(tExtra.tTags, rRoll, sText);
+	return tExtra;
+end
+
+-- Saving throws. The roller knows the DC when the save was rolled against
+-- one it was handed (a spell's save-vs); with "players roll PC saves" (PCRL)
+-- only the host has it. Either way the host has the last word (Evasion,
+-- SAVERESULT effects, the basic save's damage), so a targeted save's card
+-- is filed under the id onNotifyApplySave minted and finished by
+-- onApplySave.
+_tBuilders.save = function(rSource, rTarget, rRoll, tMessages)
+	local sText = getRollMessageText(rRoll, tMessages);
+	local sSave = getRollLabel(rRoll.sDesc);
+	local tExtra = {
+		sTitle = ((sSave ~= "") and sSave or "Saving") .. " Save",
+		sMods = buildModBreakdown(rRoll, sSave),
+		sCardId = rRoll.sCCCardId,
+		tTags = {},
+	};
+	local nDC = tonumber(rRoll.nTarget);
+	local sVs = "";
+	local rCaster = ActorManager.resolveActor(rRoll.sSource);
+	if rCaster then
+		sVs = "vs " .. ChatCardsManager.getActorName(rCaster);
+	end
+	if nDC then
+		tExtra.sLine1 = StringManager.trim("DC: " .. nDC .. " " .. sVs);
+		-- With results hidden from players (SHRR) the degree waits for the
+		-- host's update, which then reaches the GM only.
+		if ActionsManager.getShowResultToPlayer(rSource, rCaster) then
+			tExtra.sOutcome = _tDegrees[rRoll.sSaveResult or ""] or "";
+		end
+	elseif sVs ~= "" then
+		tExtra.sLine1 = sVs;
+	end
+	local sSaveDesc = rRoll.sSaveDesc or "";
+	local tNat = getNatTag(rRoll);
+	if tNat then
+		table.insert(tExtra.tTags, tNat);
+	end
+	if sSaveDesc:match("%[BASIC%]") or sSaveDesc:match("%[HALF ON SAVE%]") then
+		table.insert(tExtra.tTags, { sText = "Basic" });
+	end
+	local sProf = getProficiency(rRoll.sDesc);
+	if sProf then
+		table.insert(tExtra.tTags, { sText = sProf });
+	end
+	for _, sTrait in ipairs(getTraits(sSaveDesc)) do
+		table.insert(tExtra.tTags, { sText = sTrait });
+	end
+
+	-- A power card's Save row: each target's total, tinted by its degree.
+	ChatCardsManager.sendActionResult(rRoll, "add",
+		tostring(rRoll.nTotal or ActionsManager.total(rRoll)), degreeStyle(tExtra.sOutcome or ""));
+	return tExtra;
+end
+
+-- Skill actions against a DC (Demoralize, Trip, Recall Knowledge...): the
+-- host works out the DC from the target's defense, so the outcome comes in
+-- its update (onApplyVsDC).
+_tBuilders.vsdc = function(rSource, rTarget, rRoll)
+	local sDesc = rRoll.sDesc or "";
+	local sTitle = rRoll.sAbilityTitle or "";
+	if sTitle == "" then
+		sTitle = StringManager.trim(sDesc:match("^([^%[]*)") or "");
+	end
+	local sVs = sDesc:match("%[([^%]]- vs%. [^%]]+)%]");
+	local sSkill = rRoll.sSourceAction or (sDesc:match("%[SKILL%]%s*([^%[]+)") or "");
+	sSkill = StringManager.capitalizeAll(StringManager.trim(sSkill));
+	local tExtra = {
+		sTitle = (sTitle ~= "") and StringManager.capitalizeAll(sTitle) or "Skill Action",
+		sMods = buildModBreakdown(rRoll, sSkill),
+		sCardId = rRoll.sCCCardId,
+		tTags = {},
+	};
+	if (type(rTarget) == "table") then
+		tExtra.sLine1 = "Target: " .. ChatCardsManager.getActorName(rTarget);
+	elseif sVs then
+		tExtra.sLine1 = StringManager.capitalize(sVs):gsub(" vs%. (%l)", function(c) return " vs. " .. c:upper(); end);
+	end
+	addCheckTags(tExtra.tTags, rRoll, "");
+	if sDesc:match("%[MULTI ATK") then
+		table.insert(tExtra.tTags, { sText = "MAP", sStyle = "negative" });
+	end
+	for _, sTrait in ipairs(getTraits(sDesc)) do
+		table.insert(tExtra.tTags, { sText = sTrait });
+	end
+	return tExtra;
+end
+
+-- Flat checks: persistent damage's recovery (DC 15, or the effect's) and
+-- NPC automation lines.
+_tBuilders.flatcheck = function(rSource, rTarget, rRoll, tMessages)
+	local sText = getRollMessageText(rRoll, tMessages);
+	local sDesc = rRoll.sDesc or "";
+	local sDC = sDesc:match("%[DC:(%d+)%]") or "";
+	-- What the check is for: the bracket that names it, skipping the
+	-- check's own markers.
+	local sFor = "";
+	for sBracket in sDesc:gmatch("%[([^%]]+)%]") do
+		if not sBracket:match("^on ") and (sBracket ~= "FLAT CHECK") and not sBracket:match("^DC:") then
+			sFor = sBracket;
+			break;
+		end
+	end
+	if sDesc:match("^Persistent") then
+		sFor = sFor:gsub("^PERS:%s*", "");
+		sFor = "Persistent damage" .. ((sFor ~= "") and (": " .. sFor) or "");
+	end
+	local sOutcome = readDegree(sText:match("vs%. %[%d+%](.*)$") or sText);
+	local tExtra = {
+		sTitle = "Flat Check",
+		sLine1 = (sDC ~= "") and ("DC: " .. sDC) or "",
+		sLine2 = sFor,
+		sOutcome = sOutcome,
+		bNoModLine = true,
+		tTags = {},
+	};
+	if (rRoll.sEffectNode or "") ~= "" and (degreeStyle(sOutcome) == "positive") then
+		table.insert(tExtra.tTags, { sText = "Ends", sStyle = "positive" });
+	end
+	return tExtra;
+end
+
+-- Recovery checks (dying PCs): DC 10 + dying, the dying value moves by the
+-- degree, and reaching 0 stabilizes with one more wounded.
+_tBuilders.recovery = function(rSource, rTarget, rRoll, tMessages)
+	local sText = getRollMessageText(rRoll, tMessages);
+	local tExtra = {
+		sTitle = "Recovery Check",
+		sLine1 = sText:match("vs%. DC:(%d+)") and ("DC: " .. sText:match("vs%. DC:(%d+)")) or "",
+		sOutcome = readDegree(sText:match("RESULT = (.*)$") or ""),
+		bNoModLine = true,
+		tTags = {},
+	};
+	local sFrom, sTo = sText:match("%[DYING: (%d+)%->(%d+)%]");
+	if sFrom then
+		local bBetter = (tonumber(sTo) or 0) < (tonumber(sFrom) or 0);
+		table.insert(tExtra.tTags, { sText = "Dying " .. sFrom .. "->" .. sTo, sStyle = bBetter and "positive" or "negative" });
+	end
+	if sText:match("%[STABLE%]") then
+		table.insert(tExtra.tTags, { sText = "Stable", sStyle = "positive" });
+	end
+	local sWFrom, sWTo = sText:match("%[WOUNDED (%d+)%->(%d+)%]");
+	if sWFrom then
+		table.insert(tExtra.tTags, { sText = "Wounded " .. sWFrom .. "->" .. sWTo, sStyle = "negative" });
+	end
+	if sText:match("%[DEAD!%]") then
+		table.insert(tExtra.tTags, { sText = "Dead!", sStyle = "negative" });
+	end
+	return tExtra;
+end
+
+--
+--	ATTACK DEFENSE
+--
+
+function onGetDefenseValue(rAttacker, rDefender, rRoll, ...)
+	local nDefense, nAtkEffects, nDefEffects, nMissChance, bFlatCheckSecret = _fGetDefenseValue(rAttacker, rDefender, rRoll, ...);
+	if nDefense and (type(rRoll) == "table") then
+		-- onAttack adds the defender's DEF effects on top before comparing.
+		_tLastDefense = { rRoll = rRoll, nDefense = nDefense + (nDefEffects or 0) };
+	end
+	return nDefense, nAtkEffects, nDefEffects, nMissChance, bFlatCheckSecret;
+end
+
+--
+--	HOST-RESOLVED ROLLS (saves, skill actions vs DC)
+--
+
+-- The roller's side: mint the card's id and let it ride the desc the
+-- notify OOB carries to the host. onSave calls this before our card goes
+-- out (the builder runs after the resolve), so the id is on the roll by
+-- then.
+function onNotifyApplySave(rSource, rRoll, ...)
+	if type(rRoll) ~= "table" then
+		return _fNotifyApplySave(rSource, rRoll, ...);
+	end
+	rRoll.sCCCardId = ChatCardsManager.nextCardId();
+	local sDesc = rRoll.sDesc;
+	rRoll.sDesc = (sDesc or "") .. " [" .. CARD_TAG .. " " .. rRoll.sCCCardId .. "]";
+	local bOK, vError = pcall(_fNotifyApplySave, rSource, rRoll, ...);
+	rRoll.sDesc = sDesc;
+	if not bOK then
+		error(vError, 0);
+	end
+end
+
+-- Run fApply with the result lines it outputs captured (not consumed).
+local function captureResultLines(fApply, ...)
+	local tLines = {};
+	local fOutput = ActionsManager.outputResult;
+	ActionsManager.outputResult = function(bTower, rSource, rTarget, msgGM, msgPlayer, ...)
+		table.insert(tLines, { sText = (msgGM or {}).text or "", bTower = bTower, rSource = rSource, rTarget = rTarget });
+		return fOutput(bTower, rSource, rTarget, msgGM, msgPlayer, ...);
+	end;
+	local bOK, vError = pcall(fApply, ...);
+	ActionsManager.outputResult = fOutput;
+	if not bOK then
+		error(vError, 0);
+	end
+	return tLines;
+end
+
+-- The update reaches whoever the ruleset shows the result line to: the GM
+-- for dice-tower rolls or when results are hidden from players (SHRR).
+local function isResultSecret(tLine)
+	if tLine.bTower then
+		return true;
+	end
+	return not ActionsManager.getShowResultToPlayer(tLine.rSource, tLine.rTarget);
+end
+
+-- The host's side of a save: run the ruleset's resolution, then rewrite the
+-- roller's card with the final degree and what it means for damage.
+function onApplySave(rSource, rOrigin, rAction, ...)
+	local sCardId;
+	if type(rAction) == "table" then
+		sCardId, rAction.sDesc = takeCardMark(rAction.sDesc);
+	end
+	if not sCardId then
+		return _fApplySave(rSource, rOrigin, rAction, ...);
+	end
+	local tLines = captureResultLines(_fApplySave, rSource, rOrigin, rAction, ...);
+	local tLine = tLines[1];
+	if not tLine then
+		return;
+	end
+	local sText = tLine.sText;
+	local tTags = {};
+	if sText:match("%[IMPROVED EVASION%]") then
+		table.insert(tTags, { sText = "Improved Evasion", sStyle = "positive" });
+	elseif sText:match("%[EVASION%]") then
+		table.insert(tTags, { sText = "Evasion", sStyle = "positive" });
+	end
+	local tDegree = getDegreeEffectTag(sText);
+	if tDegree then
+		table.insert(tTags, tDegree);
+	end
+	if sText:match("%[NO DAMAGE%]") then
+		table.insert(tTags, { sText = "No Damage", sStyle = "positive" });
+	elseif sText:match("%[HALF DAMAGE%]") then
+		table.insert(tTags, { sText = "Half Damage", sStyle = "positive" });
+	elseif sText:match("%[DOUBLE DAMAGE%]") then
+		table.insert(tTags, { sText = "Double Damage", sStyle = "negative" });
+	end
+	local tFields = {
+		sOutcome = _tDegrees[rAction.sSaveResult or ""] or readDegree(sText),
+		sAddTags = ChatCardsManager.encodeTags(tTags),
+	};
+	ChatCardsManager.sendCardFieldsUpdate(sCardId, tFields, isResultSecret(tLine));
+end
+
+function onNotifyApplyVsDC(rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...)
+	if type(rRoll) ~= "table" then
+		return _fNotifyApplyVsDC(rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...);
+	end
+	rRoll.sCCCardId = ChatCardsManager.nextCardId();
+	return _fNotifyApplyVsDC(rSource, rTarget, rRoll, bSecret, sAttackType,
+		(sDesc or "") .. " [" .. CARD_TAG .. " " .. rRoll.sCCCardId .. "]", ...);
+end
+
+function onApplyVsDC(rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...)
+	local sCardId;
+	sCardId, sDesc = takeCardMark(sDesc);
+	if type(rRoll) == "table" then
+		local _, sRollDesc = takeCardMark(rRoll.sDesc);
+		rRoll.sDesc = sRollDesc;
+	end
+	if not sCardId then
+		return _fApplyVsDC(rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...);
+	end
+	local tLines = captureResultLines(_fApplyVsDC, rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...);
+	local tLine = tLines[1];
+	if not tLine then
+		return;
+	end
+	-- The degree closes the line, unbracketed.
+	local tFields = { sOutcome = readDegree(tLine.sText:match("%]%s*([%u%s]+)$") or "") };
+	local tDegree = getDegreeEffectTag(tLine.sText);
+	if tDegree then
+		tFields.sAddTags = ChatCardsManager.encodeTags({ tDegree });
+	end
+	ChatCardsManager.sendCardFieldsUpdate(sCardId, tFields, bSecret or isResultSecret(tLine));
+end
+
+--
+--	DAMAGE AND HEALING
+--
+
+-- "[TYPE: slashing,critical (1d8+4=6)]" -> { sTypes = "slashing,critical", nTotal = 6 }.
+function getDamageInstances(sDesc)
+	local tInstances = {};
+	for sTypes, sTotal in (sDesc or ""):gmatch("%[TYPE: ([^%(%]]-)%s*%([^%)]*=(%-?%d+)%)%]") do
+		table.insert(tInstances, { sTypes = StringManager.trim(sTypes), nTotal = tonumber(sTotal) or 0 });
+	end
+	return tInstances;
+end
+
+-- "slashing,critical" -> "Slashing (critical)"; "fire,spell" -> "Fire".
+local _tHiddenTypes = { spell = true, magic = true, magical = true, nonmagical = true };
+function formatDamageTypes(sTypes)
+	local tParts = {};
+	for _, sType in ipairs(StringManager.splitByPattern(sTypes or "", ",", true)) do
+		sType = StringManager.trim(sType);
+		if (sType ~= "") and not _tHiddenTypes[sType] then
+			table.insert(tParts, sType);
+		end
+	end
+	if #tParts == 0 then
+		return "Untyped";
+	end
+	local sMain = StringManager.capitalizeAll(table.remove(tParts, 1));
+	if #tParts > 0 then
+		sMain = sMain .. " (" .. table.concat(tParts, ", ") .. ")";
+	end
+	return sMain;
+end
+
+-- The card goes out BEFORE the original resolves (that applies the damage
+-- on the host), once per roll: the ruleset resolves a multi-target roll
+-- once per target, printing it for the first only.
+function onDamageRoll(rSource, rTarget, rRoll)
+	if (rRoll.sType == "damage") and not rRoll.sChatCardsRedrop
+			and (not rTarget or ((rTarget.nOrder or 1) == 1)) then
+		sendDamageCard(rSource, rTarget, rRoll, false);
+	end
+	ActionDamage.onDamage(rSource, rTarget, rRoll);
+end
+
+function onHealRoll(rSource, rTarget, rRoll)
+	if (rRoll.sType == "heal") and not rRoll.sChatCardsRedrop
+			and (not rTarget or ((rTarget.nOrder or 1) == 1)) then
+		sendDamageCard(rSource, rTarget, rRoll, true);
+	end
+	ActionHeal.onHeal(rSource, rTarget, rRoll);
+end
+
+function sendDamageCard(rSource, rTarget, rRoll, bHeal)
+	-- What the ruleset prints: the modifier/multiplier bookkeeping tags out.
+	local sDesc = (rRoll.sDesc or ""):gsub(" %[MOD:[^%]]*%]", ""):gsub(" %[MULT:[^%]]*%]", "");
+	local sLabel = getRollLabel(sDesc);
+	local sFormula = ChatCardsManager.buildDiceFormula(rRoll.aDice, rRoll.nMod or 0);
+	local sTotal = tostring(rRoll.nTotal or ActionsManager.total(rRoll));
+	local bCritical = sDesc:match("%[CRITICAL%]") and true or false;
+
+	local sTitle, sOutcome;
+	local tTags = {};
+	if bHeal then
+		local sHealType = rRoll.healtype or "";
+		if sHealType == "temp" or sDesc:match("%[TEMP%]") then
+			sTitle, sOutcome = "Temporary HP", "Temp HP";
+		elseif sHealType == "shield" or sDesc:match("%[SHIELD%]") then
+			sTitle, sOutcome = "Shield Repair", "Repair";
+		else
+			sTitle, sOutcome = "Healing", "Healing";
+		end
+		table.insert(tTags, { sText = sOutcome, sStyle = "positive" });
+	else
+		sTitle = bCritical and "Critical Damage" or "Damage";
+		sOutcome = "Damage";
+		if bCritical then
+			table.insert(tTags, { sText = "Critical", sStyle = "negative" });
+		end
+		local sDeadly = sDesc:match("%[DEADLY ([^%]]+)%]");
+		if sDeadly then
+			table.insert(tTags, { sText = "Deadly " .. sDeadly });
+		end
+		local sFatal = sDesc:match("%[FATAL ([^%]]+)%]");
+		if sFatal then
+			table.insert(tTags, { sText = "Fatal " .. sFatal });
+		end
+		if sDesc:match("%[HALF%]") then
+			table.insert(tTags, { sText = "Half", sStyle = "positive" });
+		end
+		if sDesc:match("%[NORMAL%]") then
+			table.insert(tTags, { sText = "Not Critical" });
+		end
+		-- Persistent damage is taken out of the roll and applied to the
+		-- target as an effect when the damage lands.
+		for sPers in ("|" .. (rRoll.sPERSEffects or "")):gmatch("|%s*PERS:%s*([^|]+)") do
+			table.insert(tTags, { sText = "Persistent " .. StringManager.trim(sPers), sStyle = "negative" });
+		end
+	end
+
+	-- Per-type totals ride the modifier line ("Slashing 9 · Slashing
+	-- (critical) 6"), like an itemized attack bonus.
+	local tSegments = {};
+	for _, tInstance in ipairs(getDamageInstances(sDesc)) do
+		table.insert(tSegments, { sText = formatDamageTypes(tInstance.sTypes) .. " " .. tInstance.nTotal });
+	end
+
+	local tPortrait = ChatCardsManager.getActorPortrait(rSource);
+	local tCard = {
+		sCardType = bHeal and "heal" or "damage",
+		sName = ChatCardsManager.getActorName(rSource, rRoll.sUser),
+		sActorNode = rSource and ActorManager.getCreatureNodeName(rSource) or "",
+		sSub = rRoll.sUser or "Gamemaster",
+		sTitle = sTitle,
+		sFormula = sFormula,
+		sDice = ChatCardsManager.encodeDiceResults(rRoll.aDice),
+		sLine2 = StringManager.trim(sLabel .. " " .. sFormula),
+		sMods = (#tSegments > 0) and ChatCardsManager.encodeTags(tSegments) or "",
+		sTotal = sTotal,
+		sOutcome = sOutcome,
+		sIconAsset = tPortrait.sIconAsset,
+		sTokenAsset = tPortrait.sTokenAsset,
+		sIsGM = (not rSource and Session.IsHost) and "1" or "",
+		sTags = ChatCardsManager.encodeTags(tTags),
+		-- Draggable result, like the native chat entry: the desc carries
+		-- the [TYPE: ...] instances and [CRITICAL]/[HALF] the drop's apply
+		-- reads.
+		sRollType = rRoll.sType,
+		sRollDesc = sDesc,
+		sRollMod = tostring(rRoll.nMod or 0),
+		sRollClauses = rRoll.sClauseData or "",
+	};
+	if rTarget then
+		tCard.sLine1 = "Target: " .. ChatCardsManager.getActorName(rTarget);
+	end
+	ChatCardsManager.sendCardOOB(tCard, ChatCardsManager.isRollSecret(rRoll));
+	ChatCardsManager.sendActionResult(rRoll, "set", sTotal, "");
+end
+
+--
+--	APPLIED DAMAGE / HEALING
+--
+
+local _tApplyKinds = {
+	["Damage"] = { sVerb = "takes", sUnit = "damage" },
+	["Shared Damage"] = { sVerb = "takes", sUnit = "shared damage" },
+	["Heal"] = { sVerb = "recovers", sUnit = "HP" },
+	["Temporary hit points"] = { sVerb = "gains", sUnit = "temporary HP" },
+	["Fast healing"] = { sVerb = "recovers", sUnit = "HP", sNote = "Fast healing" },
+	["Regeneration"] = { sVerb = "recovers", sUnit = "HP", sNote = "Regeneration" },
+};
+
+-- Notifications of the apply message, as chips (in this order of
+-- importance; the card shows four) or note lines.
+local _tApplyChips = {
+	{ sToken = "SHIELD DESTROYED", sText = "Shield Destroyed", sStyle = "negative" },
+	{ sToken = "SHIELD BROKEN", sText = "Shield Broken", sStyle = "negative" },
+	{ sToken = "IMMUNITY", sText = "Immune", sStyle = "positive" },
+	{ sToken = "RESISTED", sText = "Resisted", sStyle = "positive" },
+	{ sToken = "PARTIALLY RESISTED", sText = "Resisted", sStyle = "positive" },
+	{ sToken = "WEAKNESS", sText = "Weakness", sStyle = "negative" },
+	{ sToken = "NO DAMAGE", sText = "No Damage", sStyle = "positive" },
+	{ sToken = "HALF", sText = "Half (save)", sStyle = "positive" },
+	{ sToken = "DOUBLE", sText = "Double (save)", sStyle = "negative" },
+	{ sToken = "SHIELDBLOCK", sText = "Shield Block", sStyle = "positive" },
+	{ sToken = "SHIELD ABSORBED", sText = "Shield absorbed", sStyle = "positive" },
+	{ sToken = "SHIELD PARTIALLY ABSORBED", sText = "Shield absorbed", sStyle = "positive" },
+	{ sToken = "TEMP HP ABSORBED", sText = "Temp HP absorbed", sStyle = "positive" },
+	{ sToken = "TEMP HP PARTIALLY ABSORBED", sText = "Temp HP absorbed", sStyle = "positive" },
+	{ sToken = "NOT WOUNDED", sText = "Not wounded" },
+	{ sToken = "NOT APPLIED", sText = "Not applied" },
+};
+local _tStatusStyles = {
+	Dying = "negative", Dead = "negative", Destroyed = "negative", Critical = "negative", Heavy = "negative",
+	Healthy = "positive",
+};
+
+function formatApplyMessage(msg, sText)
+	-- "Damage [12] ->\r[to Goblin]\r[RESISTED]..." (GM) or "Damage ->\r[to
+	-- Goblin]" (players' short copy).
+	local sKind, sAmount = sText:match("^([%a ]-)%s*%[([^%]]+)%]%s*%->");
+	if not sKind then
+		sKind = sText:match("^([%a ]-)%s*%->");
+	end
+	local tKind = sKind and _tApplyKinds[StringManager.trim(sKind)];
+	if not tKind then
+		return false;
+	end
+	local sTarget, sRest = sText:match("%->%s*%[to ([^%]]+)%]%s*(.*)$");
+	if not sTarget then
+		return false;
+	end
+
+	local tTokens = {};
+	for sToken in (sRest or ""):gmatch("%[([^%]]+)%]") do
+		table.insert(tTokens, sToken);
+	end
+	local tSeen = {};
+	local tTags = {};
+	local tLines = {};
+	if tKind.sNote then
+		table.insert(tLines, tKind.sNote);
+	end
+	for _, tChip in ipairs(_tApplyChips) do
+		for _, sToken in ipairs(tTokens) do
+			if (sToken == tChip.sToken) and not tSeen[tChip.sText] then
+				tSeen[tChip.sText] = true;
+				table.insert(tTags, { sText = tChip.sText, sStyle = tChip.sStyle });
+			end
+		end
+	end
+	for _, sToken in ipairs(tTokens) do
+		local sStatus = sToken:match("^STATUS: (.+)$");
+		local sShieldHP = sToken:match("^SHIELD HP: (.+)$");
+		local sExcess = sToken:match("^EXCESS %(Ignored%): (%d+)$");
+		local sEffects = sToken:match("^EFFECTS (.+)$");
+		local sAlly = sToken:match("^SHIELDBLOCKALLY %- (.+)$");
+		if sStatus then
+			-- The status leads the chips: it is what the table reacts to.
+			table.insert(tTags, 1, { sText = sStatus, sStyle = _tStatusStyles[sStatus:match("^(%a+)") or ""] });
+		elseif sShieldHP then
+			table.insert(tLines, "Shield HP: " .. sShieldHP);
+		elseif sExcess then
+			table.insert(tLines, sExcess .. " excess damage");
+		elseif sEffects then
+			table.insert(tLines, "Effects " .. sEffects);
+		elseif sAlly then
+			table.insert(tLines, "Shield Block by " .. sAlly);
+		end
+	end
+	-- Chips beyond the row's four become note lines rather than vanish.
+	while #tTags > 4 do
+		table.insert(tLines, table.remove(tTags).sText);
+	end
+
+	local tCard = { sTarget = sTarget, sVerb = tKind.sVerb, sAmount = "", sOf = "" };
+	local nAmount = sAmount and tonumber(sAmount:match("^(%d+)"));
+	if not nAmount then
+		tCard.sVerb = tKind.sVerb .. " " .. tKind.sUnit;
+	elseif (nAmount == 0) and (tKind.sUnit == "damage") then
+		tCard.sAmount = "no damage";
+	else
+		tCard.sAmount = sAmount .. " " .. tKind.sUnit;
+	end
+	tCard.sNotes = table.concat(tLines, "\n");
+	tCard.sTags = ChatCardsManager.encodeTags(tTags);
+	ChatCardsManager.addCard("chatcard_applied", tCard);
+	return true;
+end
+
+--
+--	SYSTEM NOTICES
+--
+
+-- "[TURN] Valeros - SPEED: 25 [SPEED EFFECTS -10]" (+ the RSHE effect
+-- lines): the core's turn sentence, with the speed after it.
+function formatTurnMessage(msg, sText)
+	local sFirstLine, sRest = sText:match("^([^\r\n]*)(.*)$");
+	local sTag, sName, sSpeed = (sFirstLine or ""):match("^%[([^%]]+)%]%s*(.-)%s+%-%s+SPEED: (%d+)");
+	if not sTag or (sTag ~= Interface.getString("combat_tag_turn")) then
+		return false;
+	end
+	local sSentence = string.format(ChatCardsManager.text("Turn advanced. Is %s turn"), sName)
+		.. " (Speed " .. sSpeed .. " ft.)";
+	ChatCardsManager.addCard("chatcard_system", { sText = sSentence .. (sRest or "") });
+	return true;
+end
+
+-- Hero point awards (party sheet) and spending (double-click on the sheet).
+function formatHeroPointMessage(msg, sText)
+	local sGain = Interface.getString("distributed_heropoints_1");
+	local sZero = Interface.getString("distributed_heropoints_0");
+	local sNames;
+	if (sGain ~= "") and (sText:sub(1, #sGain) == sGain) then
+		sNames = StringManager.trim(sText:sub(#sGain + 1)):gsub("!$", "");
+		local sVerb = sNames:find(",", 1, true) and " gain" or " gains";
+		ChatCardsManager.addCard("chatcard_system", { sText = sNames .. sVerb .. " a Hero Point." });
+		return true;
+	end
+	if (sZero ~= "") and (sText:sub(1, #sZero) == sZero) then
+		sNames = StringManager.trim(sText:sub(#sZero + 1)):gsub("!$", "");
+		local sVerb = sNames:find(",", 1, true) and " now have" or " now has";
+		ChatCardsManager.addCard("chatcard_system", { sText = sNames .. sVerb .. " no Hero Points." });
+		return true;
+	end
+	local sUsing = Interface.getString("char_text_using_heropoints");
+	sNames = sText:match("^(.-) " .. sUsing:gsub("%p", "%%%0") .. " Hero Point$");
+	if sNames then
+		ChatCardsManager.addCard("chatcard_system", { sText = sNames .. " spends a Hero Point." });
+		return true;
+	end
+	return false;
+end
+
+-- PF2's own effect notices, on the effect card: a flat check or the end of
+-- a turn ending an effect ("Effect ['Frightened: 1'] -> [ENDS] [on X]"),
+-- Frightened counting down ("Effect ['Frightened: 2'] [VALUE REDUCED] ->
+-- ['Frightened: 1'] [on X]") and a weaker persistent damage turned away
+-- ("... -> [HIGHER VALUE EXISTS]").
+function formatEffectMessage(msg, sText)
+	local sLabel, sEffect, sRest = sText:match("^([^%[]+)%['(.-)'%]%s*(.*)$");
+	if not sLabel or (StringManager.trim(sLabel) ~= Interface.getString("effect_label")) then
+		return false;
+	end
+	local sTarget = sRest:match("%[on ([^%]]+)%]%s*$") or "";
+	local sStatus;
+	local sNewValue = sRest:match("^%[VALUE REDUCED%]%s*%->%s*%['(.-)'%]");
+	if sNewValue then
+		sStatus = "was reduced to " .. sNewValue;
+	elseif sRest:match("^%->%s*%[ENDS%]") then
+		sStatus = "ended";
+	elseif sRest:match("^%->%s*%[HIGHER VALUE EXISTS%]") then
+		sStatus = "was not applied: a higher value exists";
+	end
+	if not sStatus then
+		return false;
+	end
+	ChatCardsManager.addCard("chatcard_effect", {
+		sName = StringManager.trim(sEffect),
+		sLogic = "",
+		sTarget = sTarget,
+		sStatus = sStatus,
+	});
+	return true;
+end

@@ -299,6 +299,12 @@ function addCard(sClass, tData)
 	-- release itself via unregisterCard from onClose.
 	if ((tData.sCardId or "") ~= "") and (w.applyActionResult or w.updateCard) then
 		_tCardsById[tData.sCardId] = w;
+		-- Updates that outran the card (see handleCardUpdateOOB).
+		for _, msgUpdate in ipairs(takePendingUpdates(tData.sCardId)) do
+			if w.updateCard then
+				w.updateCard(msgUpdate);
+			end
+		end
 	end
 
 	local tWindows = _cList.getWindows();
@@ -510,11 +516,50 @@ function sendCardUpdateOOB(tFields, bSecret, tUsers)
 	end
 end
 
+-- An update can outrun its card: the card is sent by the rolling client,
+-- the update by the host once it resolved the roll against a DC only it
+-- knows (PF2's saves and skill actions), and the two travel separately.
+-- Updates for ids no card holds yet wait in a short list that addCard
+-- drains; clients that never get the card just age them out.
+local MAX_PENDING_UPDATES = 20;
+local _tPendingUpdates = {};
+
 function handleCardUpdateOOB(msgOOB)
 	local w = _tCardsById[msgOOB.sCardId or ""];
 	if w and w.updateCard then
 		w.updateCard(msgOOB);
+	elseif (msgOOB.sCardId or "") ~= "" then
+		table.insert(_tPendingUpdates, msgOOB);
+		if #_tPendingUpdates > MAX_PENDING_UPDATES then
+			table.remove(_tPendingUpdates, 1);
+		end
 	end
+end
+
+function takePendingUpdates(sCardId)
+	local tTaken = {};
+	for i = #_tPendingUpdates, 1, -1 do
+		if _tPendingUpdates[i].sCardId == sCardId then
+			table.insert(tTaken, 1, table.remove(_tPendingUpdates, i));
+		end
+	end
+	return tTaken;
+end
+
+-- Fields of an already-sent roll card, rewritten in every copy (the action
+-- card's updateCard): sOutcome, sLine1, sLine2, sMods and sFormula replace
+-- the card's own, sAddTags (encodeTags) is appended to its chips. For
+-- results only another client can work out — PF2's host resolving a save
+-- against a DC the roller never sees.
+function sendCardFieldsUpdate(sCardId, tFields, bSecret, tUsers)
+	if (sCardId or "") == "" then
+		return;
+	end
+	local tUpdate = { sCardId = sCardId, sFields = "1" };
+	for k, v in pairs(tFields or {}) do
+		tUpdate[k] = v;
+	end
+	sendCardUpdateOOB(tUpdate, bSecret, tUsers);
 end
 
 -- ===== Link cards =====
@@ -873,7 +918,8 @@ function sendRollCard(rSource, rRoll, tExtra)
 		sActorNode = rActor and ActorManager.getCreatureNodeName(rActor) or "",
 		sSub = rRoll.sUser or (Session.IsHost and "Gamemaster" or User.getUsername()),
 		sTitle = sTitle,
-		sFormula = buildDiceFormula(rRoll.aDice, rRoll.nMod or 0),
+		-- The adapter's own when it adds to it (PF2's "1d20+12 vs 18").
+		sFormula = tExtra.sFormula or buildDiceFormula(rRoll.aDice, rRoll.nMod or 0),
 		-- The adapter's dice row when the ruleset took dice out of the
 		-- roll (Mothership drops the discarded advantage dice outright):
 		-- the card still shows them, dimmed.
@@ -925,6 +971,11 @@ function sendRollCard(rSource, rRoll, tExtra)
 	if #tActions > 0 then
 		tFields.sActions = table.concat(tActions, ";");
 		tFields.sCardId = nextCardId();
+	end
+	-- An id the adapter minted itself, so a later update can find the card
+	-- (sendCardFieldsUpdate).
+	if (tExtra.sCardId or "") ~= "" then
+		tFields.sCardId = tExtra.sCardId;
 	end
 	-- The chat messages this card replaces (see supersedeNotices).
 	for i, sText in ipairs(tExtra.tSupersedes or {}) do

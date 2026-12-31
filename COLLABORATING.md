@@ -7,7 +7,7 @@ mockup, architecture diagram, decision log — in
 [`Design/`](Design/README.md); and each supported ruleset has a living
 document of what's carded and how its adapter is wired in
 [`Docs/`](Docs/) ([DnD5E](Docs/DnD5E.md), [Daggerheart](Docs/Daggerheart.md),
-[Mothership](Docs/Mothership.md)).
+[Mothership](Docs/Mothership.md), [Pathfinder 2E](Docs/Pathfinder2.md)).
 When an adapter changes, its doc changes with it.
 
 ## Workflow
@@ -139,6 +139,15 @@ commits, commit messages prefixed with the branch name).
   `ChatCardsManager.setTextTranslator(fn(sText) -> sText or nil)`; the
   cards read them through `ChatCardsManager.text(s)`. Details:
   [Docs/Mothership.md](Docs/Mothership.md).
+- **`scripts/chatcards_pf2.lua`** (`ChatCardsPF2`) — the Pathfinder 2E
+  adapter: a roll card builder over the generic cards (degrees of success
+  read from the resolved roll and its messages), damage/heal cards from
+  the result handlers, applied/turn/hero-point/effect formatters. Saves and
+  skill actions are resolved on the host against a DC only it knows: the
+  roller's card carries an id the host rewrites with
+  `ChatCardsManager.sendCardFieldsUpdate` (sOutcome, sLine1, sLine2, sMods
+  replaced; sAddTags appended); updates that outrun their card wait for
+  it. Details: [Docs/Pathfinder2.md](Docs/Pathfinder2.md).
 - **Action-row results** — rolls made from a power card's rows report back
   into that card, on every client. Power cards carry a `sCardId` minted by
   the sender; each client files its copy in `ChatCardsManager`'s id
