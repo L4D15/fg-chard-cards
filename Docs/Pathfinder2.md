@@ -6,12 +6,14 @@ Living document for what ChatCards supports on the Pathfinder 2E ruleset
 `ChatCardsManager.isRuleset("PFRPG2")`. Written against PFRPG2 release 21c
 (2026-10-06).
 
-**Status: phase 1 of 4** — roll, damage, applied and notice cards. Still to
-come: spell/activity power cards with action rows (phase 2), card buttons
-(phase 3: roll damage from a Strike, apply effects by degree, the PCRL save
-prompt, recovery check and Dying buttons, a Hero Point reroll in the card's
-radial menu) and polish (phase 4). Card buttons only offer an action to whoever
-may take it; nothing is applied on its own, even where the rules say it happens
+**Status: phase 2 of 4 in progress.** Phase 1 (roll, damage, applied and
+notice cards) is done and verified in FG. Phase 2 so far: spell cards with
+action rows. Still to come in phase 2: activities, NPC abilities and
+activity result texts. Phase 3 adds card buttons: roll damage from a
+Strike, apply effects by degree, the PCRL save prompt, recovery check and
+Dying buttons, and a Hero Point reroll in the card's radial menu. Phase 4
+is polish. Card buttons only offer an action to whoever may take it;
+nothing is applied on its own, even where the rules say it happens
 automatically.
 
 ## What gets a card
@@ -33,6 +35,8 @@ automatically.
 | Turn | System card | "Turn advanced. Is Valeros turn (Speed 25 ft.)" plus the effect lines with the RSHE option |
 | Hero Points | System card | "Valeros gains a Hero Point." (party sheet), "… now has no Hero Points.", "Valeros spends a Hero Point." (double-click on the sheet) |
 | Effect ends / Frightened counts down / weaker persistent damage refused | Effect card | "The effect **Frightened: 2** on **Valeros** was reduced to Frightened: 1." / "… ended." / "… was not applied: a higher value exists." |
+| Spell cast (the sheet's Cast button, or the spell name's use button) | Power card | Title from the spell, with the cost when it spent Focus Points ("Elemental Toss (1 Focus Point)"). Folded description: Range / Area / Targets / Defense / Duration line, the effect text, Heightened. One row per rollable piece, rolled through `SpellManager.onSpellAction` like the sheet: Attack ("Ranged Spell +7", the real bonus), Save ("Ref DC 17 (B)"), Damage, Heal, Effect, Check. Row results: attack total tinted by hit/miss, each target's save total (green = saved, "Crit" on criticals, hidden from players as SHRR hides the save result), damage/heal total, ✓ for an applied effect, "DC 17" for an untargeted save. NPC casts are GM-only |
+| Spell save with no target | Roll card | Title "Reflex Save", the spell, "17 / DC" in the result box, Basic / DC Effects / trait pills. Replaces PF2's `[SAVE VS]` line, which the d20 SAVE tag dropped |
 | Everything else | Core cards | Generic rolls, effects applied/expired, table rolls, speech, story, system notices |
 
 ## How it is wired
@@ -55,6 +59,12 @@ roll's own text never shows twice.
 | `ActionVsDC.notifyApplyVsDC` / `applyVsDC` (wraps) | Same as saves: the marker rides the `sDesc` argument; the degree closes the host's result line, unbracketed |
 | Result handlers `damage` / `heal` (re-registered around `ActionDamage.onDamage` / `ActionHeal.onHeal`) | Card before resolution (the roll precedes its applied card), once per roll: the ruleset resolves a multi-target roll once per target and prints it for the first |
 | Message formatters | Applied damage/healing, PF2's turn line, Hero Points, PF2's effect notices |
+| Result handler `cast` (replaces `ActionSpell.onSpellCast`) | The cast announcement becomes `ChatCardsCore.sendPowerCard` for the action's spell (`DB.getChild(nodeAction, "...")`), once per cast; a cast from a card row (marked roll) sends nothing |
+| `ChatManager.Message` (wrap) | The spell-name use button prints the name (plus `[n FOCUS POINT]`) through it; when the text names one of the actor's spells, the power card replaces it. Not enough Focus Points keeps the native warning |
+| Result handler `spellsave` (around `ActionSpell.onSpellSave`) | Targeted: the original (the target's save prompt). Untargeted: the DC card, and "DC n" into a card row |
+| `ChatCardsCore.setPowerActionHandler` | The power card's rows: icon, text, tooltip and roll for PF2's action nodes (`getSpellActionIcon/Text/Tooltip`, `performSpellAction`); `setPowerRowBuilder` splits a cast into Attack and Save rows (subrolls `atk` / `save`) |
+| `ChatCardsCore.setPowerDescriptionBuilder` | The folded description from PF2's spell fields |
+| `ChatCardsManager.registerDescMarkTypes` | `castsave` / `spellsave` carry the row marker in their desc to the target's save, which reports into the Save row from the save builder |
 
 Both notify functions are called unqualified from their own script, which
 resolves through the package table, so the wraps are seen (the same holds
@@ -97,9 +107,11 @@ card ids in a short list that `addCard` drains.
 
 ## Known gaps
 
-- Spell and activity use, `[SAVE VS]` announcements without a target and
-  activity result texts (`chatresult_*` modes) are phase 2. The untargeted
-  `[SAVE VS]` message is currently dropped by the d20 `SAVE` roll tag.
+- Activities (`manager_pc_activities`), NPC abilities and activity result
+  texts (`chatresult_*` modes) are still phase 2 work. A spell used through
+  an action that is not on a spell node (item, feat) gets a card only if
+  its node holds the `actions` list two levels up.
+- A multi-target damage/heal card names only the first target.
 - Visibility follows the ruleset: NPC AC and DCs never reach players;
   outcomes follow SHRR (and the target's visibility) for Strikes, saves and
   skill actions. The GM's copy gets hidden fields through a private card
@@ -118,6 +130,12 @@ card ids in a short list that `addCard` drains.
   caster's DC, with Basic), Demoralize (target's Will DC, Untrained,
   degree from the host), a recovery check (Dying 1->2), and SHRR off/on
   (players' copy without NPC AC/DC or hidden outcomes; GM's copy complete).
+- Spell cards verified in FG: Electric Arc (sheet cast with target, Save
+  and Damage rows from the card, the target's critical failure doubling the
+  damage, untargeted save DC card), Elemental Toss (use button with Focus
+  Point cost, Attack row "Ranged Spell +7" reporting a miss, unfolded
+  description), Bless (Effect row on two targets, ✓), Heal (Heal row on two
+  targets).
 - Not yet verified in play: what a connected player client actually shows
   and card/update ordering over the network (needs a second client),
   secret (dice-tower) skill actions.

@@ -91,7 +91,11 @@ commits, commit messages prefixed with the branch name).
   CoreRPG's), `setPowerRowBuilder` (how one action node splits into a power
   card's rows — 5E's cast split, Daggerheart's subroll/resource fields) and
   `registerDieStyles` (die glyph accents keyed by a one-letter type prefix
-  in a card's encoded dice — Daggerheart's hope/fear dice).
+  in a card's encoded dice — Daggerheart's hope/fear dice). For systems
+  outside CoreRPG's power plumbing: `setPowerActionHandler` (a row's icon,
+  text, tooltip and roll; `PowerActionManagerCore` by default) and
+  `setPowerDescriptionBuilder` (the folded description from the system's
+  own fields).
 - **`scripts/chatcards_5e.lua`** (`ChatCards5E`) — the 5E adapter, and the
   template for adapters to other systems. Gates itself on
   `ChatCardsManager.isRuleset("5E")` — the action-manager globals it hooks
@@ -147,7 +151,12 @@ commits, commit messages prefixed with the branch name).
   roller's card carries an id the host rewrites with
   `ChatCardsManager.sendCardFieldsUpdate` (sOutcome, sLine1, sLine2, sMods
   replaced; sAddTags appended); updates that outrun their card wait for
-  it. Details: [Docs/Pathfinder2.md](Docs/Pathfinder2.md).
+  it. Spell cards go through the core's power card with PF2's own row
+  mechanics (`ChatCardsCore.setPowerActionHandler`, since PF2 spells do not
+  use `PowerActionManagerCore`) and description
+  (`setPowerDescriptionBuilder`); the save-vs row marker rides
+  `castsave`/`spellsave` descs (`ChatCardsManager.registerDescMarkTypes`).
+  Details: [Docs/Pathfinder2.md](Docs/Pathfinder2.md).
 - **Action-row results** — rolls made from a power card's rows report back
   into that card, on every client. Power cards carry a `sCardId` minted by
   the sender; each client files its copy in `ChatCardsManager`'s id

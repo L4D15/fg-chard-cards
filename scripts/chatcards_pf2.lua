@@ -23,6 +23,7 @@ local _fNotifyApplySave = nil;
 local _fApplySave = nil;
 local _fNotifyApplyVsDC = nil;
 local _fApplyVsDC = nil;
+local _fChatMessage = nil;
 
 -- The last attack defense ActorManager2.getDefenseValue worked out, keyed by
 -- the roll it was for: the ruleset keeps the AC in a local of onAttack.
@@ -126,6 +127,35 @@ function onInit()
 		_fApplyVsDC = ActionVsDC.applyVsDC;
 		ActionVsDC.applyVsDC = onApplyVsDC;
 	end
+
+	-- Spell cards. PF2 spells don't go through CoreRPG's power plumbing:
+	-- each action button calls SpellManager.onSpellAction, and a full cast
+	-- starts with a diceless "cast" roll whose message announces the spell.
+	-- That announcement becomes the power card; its rows roll through the
+	-- same SpellManager entry point as the sheet.
+	if SpellManager and SpellManager.onSpellAction then
+		ChatCardsCore.setPowerRecordClass("spelldesc");
+		ChatCardsCore.setPowerDescriptionBuilder(buildSpellDescription);
+		ChatCardsCore.setPowerRowBuilder(getSpellActionRows);
+		ChatCardsCore.setPowerActionHandler({
+			getIcon = getSpellActionIcon,
+			getText = getSpellActionText,
+			getTooltip = getSpellActionTooltip,
+			perform = performSpellAction,
+		});
+		-- The spell's save-vs reaches each target's client through an OOB
+		-- that only carries the desc; the row marker rides in it.
+		ChatCardsManager.registerDescMarkTypes({ "castsave", "spellsave" });
+		ActionsManager.registerResultHandler("cast", onSpellCastRoll);
+		-- A save-vs with no target only announces the DC, in a message the
+		-- d20 SAVE tag drops: it becomes a DC card instead.
+		ActionsManager.registerResultHandler("spellsave", onSpellSaveRoll);
+		-- The sheet's spell-name button ("use") only prints the name, through
+		-- ChatManager.Message (called qualified, so the wrap is seen): the
+		-- card for spells without a cast action (Bless, Heal, Tailwind).
+		_fChatMessage = ChatManager.Message;
+		ChatManager.Message = onChatMessage;
+	end
 end
 
 --
@@ -142,30 +172,10 @@ function buildRollCard(rSource, rTarget, rRoll, tMessages)
 		return {};
 	end
 	local tExtra = fBuild(rSource, rTarget, rRoll, tMessages) or {};
-	fitTagsToRow(tExtra.tTags);
+	ChatCardsManager.fitTagsToRow(tExtra.tTags);
 	return tExtra;
 end
 
--- Pills wrap nowhere: a row wider than the card stretches it past the chat.
--- Builders list pills most important first, so trailing ones are dropped
--- until the row fits. Budget measured in FG: each pill costs its text plus
--- about 3 characters of padding; 51 fits, 56 does not.
-local TAG_ROW_BUDGET = 52;
-function fitTagsToRow(tTags)
-	if type(tTags) ~= "table" then
-		return;
-	end
-	local nUsed = 0;
-	for i, tTag in ipairs(tTags) do
-		nUsed = nUsed + #(tTag.sText or "") + 3;
-		if nUsed > TAG_ROW_BUDGET then
-			for j = #tTags, i, -1 do
-				table.remove(tTags, j);
-			end
-			return;
-		end
-	end
-end
 
 -- The text of the roll's own message (the first one its handler sent).
 local function getRollMessageText(rRoll, tMessages)
@@ -564,9 +574,20 @@ _tBuilders.save = function(rSource, rTarget, rRoll, tMessages)
 		table.insert(tExtra.tTags, { sText = sTrait });
 	end
 
-	-- A power card's Save row: each target's total, tinted by its degree.
-	ChatCardsManager.sendActionResult(rRoll, "add",
-		tostring(rRoll.nTotal or ActionsManager.total(rRoll)), degreeStyle(tExtra.sOutcome or ""));
+	-- A power card's Save row: each target's total, tinted by its degree
+	-- (green = saved), "Crit" on either critical. Kept from players when
+	-- the ruleset would hide the result.
+	local tMark = ChatCardsManager.getRollMark(rRoll);
+	if tMark then
+		local sDegree = _tDegrees[rRoll.sSaveResult or ""] or tExtra.sOutcome or "";
+		local sEntry = tostring(rRoll.nTotal or ActionsManager.total(rRoll));
+		if sDegree:match("^Critical") then
+			sEntry = sEntry .. " Crit";
+		end
+		local bSecret = tMark.bSecret or ChatCardsManager.isRollSecret(rRoll)
+			or not ActionsManager.getShowResultToPlayer(rSource, rCaster);
+		ChatCardsManager.sendActionResultDirect(tMark, bSecret, "add", sEntry, degreeStyle(sDegree));
+	end
 	return tExtra;
 end
 
@@ -1151,3 +1172,258 @@ function formatEffectMessage(msg, sText)
 	});
 	return true;
 end
+
+--
+--	SPELL CARDS
+--
+
+-- How a spell action becomes card rows: a cast splits into its Attack and
+-- Save halves (the sheet's cast button does both, plus the announcement;
+-- each row does one); the other types are one row each.
+function getSpellActionRows(nodeAction, sType)
+	if sType == "cast" then
+		local tRows = {};
+		if DB.getValue(nodeAction, "atktype", "") ~= "" then
+			table.insert(tRows, { sSubRoll = "atk", sLabel = "Attack" });
+		end
+		if DB.getValue(nodeAction, "savetype", "") ~= "" then
+			table.insert(tRows, { sSubRoll = "save", sLabel = "Save" });
+		end
+		return tRows;
+	end
+	local tLabels = { damage = "Damage", heal = "Heal", effect = "Effect", skill = "Check" };
+	if tLabels[sType] then
+		return { { sLabel = tLabels[sType] } };
+	end
+	return {};
+end
+
+local _tSpellActionIcons = {
+	atk = "button_action_attack", save = "button_action_save",
+	damage = "button_action_damage", heal = "button_action_heal",
+	effect = "button_action_effect", skill = "button_roll",
+};
+
+local function getSpellRowKind(nodeAction, tData)
+	local sType = DB.getValue(nodeAction, "type", "");
+	if sType == "cast" then
+		return (tData and tData.sSubRoll) or "";
+	end
+	return sType;
+end
+
+function getSpellActionIcon(nodeAction, tData)
+	return _tSpellActionIcons[getSpellRowKind(nodeAction, tData)] or "";
+end
+
+-- The row's detail, from the same helpers the sheet's action lines use:
+-- "Ranged Spell", "Reflex DC 18 (B)", "2d4 electricity", "Frightened (1 round)".
+function getSpellActionText(nodeAction, tData)
+	local sKind = getSpellRowKind(nodeAction, tData);
+	local bOK, sText = pcall(function()
+		if sKind == "atk" then
+			-- The sheet's own text is an abbreviation ("R Spell"); the
+			-- action the button would roll has the real bonus.
+			local rActor = ActorManager.resolveActor(DB.getChild(nodeAction, "........."));
+			local rAction = rActor and SpellManager.getSpellAction(rActor, nodeAction, "atk");
+			if rAction and rAction.modifier then
+				local sKind = (rAction.range == "M") and "Melee" or "Ranged";
+				if rAction.bSpell then
+					sKind = sKind .. " Spell";
+				end
+				return string.format("%s %+d", sKind, rAction.modifier);
+			end
+			return SpellManager.getActionAttackText(nodeAction);
+		elseif sKind == "save" then
+			return SpellManager.getActionSaveText(nodeAction);
+		elseif sKind == "damage" then
+			return SpellManager.getActionDamageText(nodeAction);
+		elseif sKind == "heal" then
+			return SpellManager.getActionHealText(nodeAction);
+		elseif sKind == "skill" then
+			return SpellManager.getActionSkillText(nodeAction);
+		elseif sKind == "effect" then
+			local sLabel = DB.getValue(nodeAction, "label", "");
+			local sDuration = SpellManager.getActionEffectDurationText(nodeAction);
+			if (sDuration or "") ~= "" then
+				return sLabel .. " (" .. sDuration .. ")";
+			end
+			return sLabel;
+		end
+		return "";
+	end);
+	if not bOK then
+		return "";
+	end
+	-- The sheet's lines end in who they hit: "2d4 electricity -> [targets]".
+	sText = (sText or ""):gsub("%s*%->%s*%[[^%]]*%]%s*$", "");
+	return StringManager.trim(sText);
+end
+
+function getSpellActionTooltip(nodeAction, tData)
+	return getSpellActionText(nodeAction, tData);
+end
+
+function performSpellAction(draginfo, nodeAction, tData)
+	SpellManager.onSpellAction(draginfo, nodeAction, tData and tData.sSubRoll or nil);
+end
+
+-- PF2's action icons are characters of its own icon font (the ruleset
+-- writes them as U+0081/8D/8F/90/9D, or "&#141;" in formatted text); the
+-- card fonts don't have them, so they become words.
+local _tActionGlyphs = {
+	["141"] = "(1 action)", ["143"] = "(2 actions)", ["144"] = "(3 actions)",
+	["157"] = "(reaction)", ["129"] = "(free action)",
+};
+function replaceActionGlyphs(s)
+	s = (s or ""):gsub("&#(%d+);", function(sCode)
+		return _tActionGlyphs[sCode];
+	end);
+	s = s:gsub("\194([\129\141\143\144\157])", function(c)
+		return _tActionGlyphs[tostring(c:byte())];
+	end);
+	return s;
+end
+
+-- The card's folded text: the stat block's key lines, the effect, and how
+-- it heightens. Spells keep the effect in "effects"; activities and NPC
+-- abilities fall back to the core's fields (nil).
+function buildSpellDescription(nodeSpell)
+	local sEffects = DB.getValue(nodeSpell, "effects", "");
+	if sEffects == "" then
+		return nil;
+	end
+	local tStats = {};
+	local sCasting = StringManager.trim(replaceActionGlyphs(DB.getValue(nodeSpell, "casting", "")));
+	if sCasting ~= "" then
+		table.insert(tStats, "Cast " .. sCasting);
+	end
+	for _, t in ipairs({ { "range", "Range" }, { "area", "Area" }, { "targets", "Targets" },
+			{ "savingthrow", "Defense" }, { "duration", "Duration" } }) do
+		local sValue = StringManager.trim(DB.getValue(nodeSpell, t[1], ""));
+		if sValue ~= "" then
+			table.insert(tStats, t[2] .. " " .. sValue);
+		end
+	end
+	local s = "";
+	if #tStats > 0 then
+		s = "<p>" .. table.concat(tStats, "; ") .. "</p>";
+	end
+	s = s .. sEffects;
+	local sHeightened = DB.getValue(nodeSpell, "heightened", "");
+	if sHeightened ~= "" then
+		s = s .. "<p>Heightened</p>" .. sHeightened;
+	end
+	return replaceActionGlyphs(s);
+end
+
+local _tSaveNames = { FORT = "Fortitude", REF = "Reflex", WILL = "Will" };
+
+-- "[SAVE VS] Electric Arc [REF DC 17] [BASIC] [TRAITS ...]" with nobody
+-- targeted: the DC players need to roll against, as a card from the caster.
+function onSpellSaveRoll(rSource, rTarget, rRoll)
+	if rTarget then
+		return ActionSpell.onSpellSave(rSource, rTarget, rRoll);
+	end
+	local sDesc = rRoll.sDesc or "";
+	local sSave, sDC = sDesc:match("%[(%u+) DC (%d+)%]");
+	if not sSave then
+		return ActionSpell.onSpellSave(rSource, rTarget, rRoll);
+	end
+	ChatCardsManager.sendActionResult(rRoll, "set", "DC " .. sDC, "");
+
+	local tTags = {};
+	if sDesc:match("%[BASIC%]") then
+		table.insert(tTags, { sText = "Basic" });
+	end
+	if sDesc:match("%[DC EFFECTS") then
+		table.insert(tTags, { sText = "DC Effects", sStyle = "positive" });
+	end
+	for _, sTrait in ipairs(getTraits(sDesc)) do
+		if sTrait:lower() ~= "basic" then
+			table.insert(tTags, { sText = sTrait });
+		end
+	end
+	ChatCardsManager.fitTagsToRow(tTags);
+	local tPortrait = ChatCardsManager.getActorPortrait(rSource);
+	ChatCardsManager.sendCardOOB({
+		sCardType = "roll",
+		sName = ChatCardsManager.getActorName(rSource, rRoll.sUser),
+		sActorNode = rSource and ActorManager.getCreatureNodeName(rSource) or "",
+		sSub = rRoll.sUser or "Gamemaster",
+		sTitle = (_tSaveNames[sSave] or sSave) .. " Save",
+		sLine1 = getRollLabel(sDesc),
+		sTotal = sDC,
+		sOutcome = "DC",
+		sIconAsset = tPortrait.sIconAsset,
+		sTokenAsset = tPortrait.sTokenAsset,
+		sIsGM = (not rSource and Session.IsHost) and "1" or "",
+		sTags = ChatCardsManager.encodeTags(tTags),
+	}, ChatCardsManager.isRollSecret(rRoll));
+end
+
+-- A creature's spell by name, across its spell classes and levels.
+local function findActorSpell(rActor, sName)
+	local nodeCreature = rActor and ActorManager.getCreatureNode(rActor);
+	if not nodeCreature then
+		return nil;
+	end
+	local sLower = sName:lower();
+	for _, nodeClass in ipairs(DB.getChildList(nodeCreature, "spellset")) do
+		for _, nodeLevel in ipairs(DB.getChildList(nodeClass, "levels")) do
+			for _, nodeSpell in ipairs(DB.getChildList(nodeLevel, "spells")) do
+				if StringManager.trim(DB.getValue(nodeSpell, "name", "")):lower() == sLower then
+					return nodeSpell;
+				end
+			end
+		end
+	end
+	return nil;
+end
+
+-- "Bless" or "Elemental Toss [1 FOCUS POINT]" from the spell's use button.
+-- Not enough focus points keeps the native warning.
+function onChatMessage(s, bBroadcast, rActor, ...)
+	if rActor and (type(s) == "string") and not s:match("INSUFFICIENT") then
+		local sName, sRest = s:match("^([^%[]*)(.*)$");
+		sName = StringManager.trim(sName or "");
+		local sCost = nil;
+		if sRest ~= "" then
+			local nPoints = tonumber(sRest:match("^%[(%d+) FOCUS POINTS?%]$") or "");
+			sCost = nPoints and (nPoints .. ((nPoints == 1) and " Focus Point" or " Focus Points")) or nil;
+		end
+		if (sName or "") ~= "" and ((sRest == "") or sCost) then
+			local nodeSpell = findActorSpell(rActor, sName);
+			if nodeSpell and ChatCardsCore.sendPowerCard(rActor, nodeSpell, not bBroadcast, nil, sCost) then
+				return;
+			end
+		end
+	end
+	return _fChatMessage(s, bBroadcast, rActor, ...);
+end
+
+-- The spell (or activity, feat, item ability) an action node belongs to.
+local function getSpellNode(nodeAction)
+	return nodeAction and DB.getChild(nodeAction, "...") or nil;
+end
+
+-- The cast announcement ("[CAST] Electric Arc [at Goblin]", once per
+-- target) becomes one power card per cast. A cast made from a card's own
+-- rows is already on that card.
+function onSpellCastRoll(rSource, rTarget, rRoll)
+	if ChatCardsManager.getRollMark(rRoll) then
+		return;
+	end
+	if rTarget and ((rTarget.nOrder or 1) ~= 1) then
+		return;
+	end
+	local nodeAction = DB.findNode(rRoll.sActionNodeName or "");
+	local nodeSpell = getSpellNode(nodeAction);
+	-- NPC casts stay GM-only, like the ruleset's own cast message.
+	local bSecret = rRoll.bSecret or not (rSource and ActorManager.isPC(rSource));
+	if nodeSpell and ChatCardsCore.sendPowerCard(rSource, nodeSpell, bSecret) then
+		return;
+	end
+	ActionSpell.onSpellCast(rSource, rTarget, rRoll);
+end
+

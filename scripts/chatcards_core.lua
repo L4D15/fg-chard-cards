@@ -80,6 +80,57 @@ function getPowerActionRows(nodeAction, sType)
 	return {};
 end
 
+-- Power-card row mechanics: the icon, text and tooltip a row shows and the
+-- roll its button makes. CoreRPG's PowerActionManagerCore by default (5E,
+-- Daggerheart); a system with its own action plumbing (PFRPG2's
+-- SpellManager) registers a table of the same four functions, each taking
+-- (nodeAction, tData) — perform takes (draginfo, nodeAction, tData). A
+-- missing function falls back to the default.
+local _tPowerActionHandler = nil;
+
+function setPowerActionHandler(t)
+	_tPowerActionHandler = t;
+end
+
+local function getHandler(sName)
+	if _tPowerActionHandler and _tPowerActionHandler[sName] then
+		return _tPowerActionHandler[sName];
+	end
+	return nil;
+end
+
+function getPowerActionIcon(nodeAction, tData)
+	local fn = getHandler("getIcon");
+	if fn then
+		return fn(nodeAction, tData);
+	end
+	return PowerActionManagerCore.getActionButtonIcons(nodeAction, tData);
+end
+
+function getPowerActionText(nodeAction, tData)
+	local fn = getHandler("getText");
+	if fn then
+		return fn(nodeAction, tData);
+	end
+	return PowerActionManagerCore.getActionText(nodeAction, tData);
+end
+
+function getPowerActionTooltip(nodeAction, tData)
+	local fn = getHandler("getTooltip");
+	if fn then
+		return fn(nodeAction, tData);
+	end
+	return PowerActionManagerCore.getActionTooltip(nodeAction, tData);
+end
+
+function performPowerAction(draginfo, nodeAction, tData)
+	local fn = getHandler("perform");
+	if fn then
+		return fn(draginfo, nodeAction, tData);
+	end
+	return PowerActionManagerCore.performAction(draginfo, nodeAction, tData);
+end
+
 function onInit()
 	-- Single hook point for every roll type without a dedicated card hook
 	-- (basic tray dice, init, and everything an adapter did not claim):
@@ -262,13 +313,17 @@ end
 -- sheet button). sPowerClass names the windowclass the card's title link
 -- opens when the sender knows a better one than the adapter default
 -- (Daggerheart's sheet rows open a different class per node kind).
-function sendPowerCard(rActor, nodePower, bSecret, sPowerClass)
+function sendPowerCard(rActor, nodePower, bSecret, sPowerClass, sTitleSuffix)
 	if not nodePower then
 		return false;
 	end
 	local sPowerName = StringManager.trim(DB.getValue(nodePower, "name", ""));
 	if sPowerName == "" then
 		return false;
+	end
+	-- What the use cost, when the system says (PFRPG2's "1 Focus Point").
+	if (sTitleSuffix or "") ~= "" then
+		sPowerName = sPowerName .. " (" .. sTitleSuffix .. ")";
 	end
 
 	local tPortrait = ChatCardsManager.getActorPortrait(rActor);
@@ -304,7 +359,29 @@ end
 -- NPC spells a plain "desc"; Daggerheart features a formattedtext "text".
 -- Formatting is flattened: paragraph breaks become line breaks and the
 -- remaining markup is stripped.
+local _fPowerDescriptionBuilder = nil;
+
+-- A system whose power records keep their text elsewhere (PFRPG2 spells:
+-- "effects", "heightened" and stat fields) composes it itself; the result
+-- goes through the same flattening.
+function setPowerDescriptionBuilder(fn)
+	_fPowerDescriptionBuilder = fn;
+end
+
+function flattenFormattedText(s)
+	s = (s or ""):gsub("</p>%s*<p>", "\r"):gsub("<br%s*/?>", "\r"):gsub("</?li>", "\r"):gsub("<[^>]->", "");
+	s = s:gsub("&amp;", "&"):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", "\""):gsub("&#39;", "'");
+	s = s:gsub("\r%s*\r+", "\r");
+	return StringManager.trim(s);
+end
+
 function getPowerDescription(nodePower)
+	if _fPowerDescriptionBuilder then
+		local sBuilt = _fPowerDescriptionBuilder(nodePower);
+		if sBuilt then
+			return flattenFormattedText(sBuilt);
+		end
+	end
 	local s = DB.getValue(nodePower, "description", "");
 	if s == "" then
 		s = DB.getValue(nodePower, "desc", "");

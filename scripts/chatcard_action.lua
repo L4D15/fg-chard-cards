@@ -250,7 +250,20 @@ function updateCard(msg)
 			end
 		end
 		if (msg.sAddTags or "") ~= "" then
-			_tData.sTags = ((_tData.sTags or "") ~= "") and (_tData.sTags .. ";" .. msg.sAddTags) or msg.sAddTags;
+			-- The update's pills are outcomes (Double Damage, Evasion): they
+			-- go after the card's styled pills and before its plain ones
+			-- (traits), which are the first to go when the row overflows.
+			local tStyled, tPlain = {}, {};
+			for _, tTag in ipairs(ChatCardsManager.decodeTags(_tData.sTags or "")) do
+				table.insert(((tTag.sStyle or "") ~= "") and tStyled or tPlain, tTag);
+			end
+			for _, tTag in ipairs(ChatCardsManager.decodeTags(msg.sAddTags)) do
+				table.insert(tStyled, tTag);
+			end
+			for _, tTag in ipairs(tPlain) do
+				table.insert(tStyled, tTag);
+			end
+			_tData.sTags = ChatCardsManager.encodeTags(ChatCardsManager.fitTagsToRow(tStyled));
 		end
 		setData(_tData);
 	end

@@ -694,6 +694,17 @@ function performMarkedAction(sCardId, sRow, sVolley, bSecret, fn)
 	end
 end
 
+-- Roll types whose save-vs hops to the target's client through an OOB that
+-- only carries the desc (5E's ActionPower; adapters add their own, PFRPG2's
+-- castsave/spellsave).
+local _tDescMarkTypes = { powersave = true };
+
+function registerDescMarkTypes(tTypes)
+	for _, sType in ipairs(tTypes or {}) do
+		_tDescMarkTypes[sType] = true;
+	end
+end
+
 local function stampMarkedRoll(rRoll)
 	if not _tPendingMark or (type(rRoll) ~= "table") then
 		return;
@@ -702,7 +713,7 @@ local function stampMarkedRoll(rRoll)
 	-- Save-vs hops to the target's client through ActionPower's OOB,
 	-- which only carries the desc; ride along as a bracketed tag (the
 	-- card texts strip bracketed tags, and the native chat is hidden).
-	if rRoll.sType == "powersave" then
+	if _tDescMarkTypes[rRoll.sType or ""] then
 		rRoll.sDesc = (rRoll.sDesc or "") .. " [" .. MARK_TAG .. " " .. rRoll.sCCMark .. "]";
 	end
 end
@@ -806,6 +817,29 @@ end
 -- "Attack:red;Advantage:green;Finesse" — the suffix is the style name, and
 -- no suffix means neutral. ';' and ':' are separators, so they are stripped
 -- from labels.
+-- Pills never wrap: a row wider than the card stretches it past the chat.
+-- Lists are most important first, so trailing pills are dropped until the
+-- row fits. Budget measured in FG (card at the default chat width): each
+-- pill costs its text plus about 3 characters of padding; 51 fits, 56 does
+-- not.
+local TAG_ROW_BUDGET = 52;
+function fitTagsToRow(tTags)
+	if type(tTags) ~= "table" then
+		return tTags;
+	end
+	local nUsed = 0;
+	for i, tTag in ipairs(tTags) do
+		nUsed = nUsed + #(tTag.sText or "") + 3;
+		if nUsed > TAG_ROW_BUDGET then
+			for j = #tTags, i, -1 do
+				table.remove(tTags, j);
+			end
+			break;
+		end
+	end
+	return tTags;
+end
+
 function encodeTags(tTags)
 	local t = {};
 	for _, tTag in ipairs(tTags or {}) do
