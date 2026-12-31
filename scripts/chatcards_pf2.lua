@@ -40,6 +40,8 @@ local _tStrikeOutcomes = {
 	miss = "Miss",
 	fumble = "Critical Miss",
 };
+-- Pills that fit one row of a card.
+local MAX_CHECK_TAGS = 5;
 local _tProficiencies = {
 	Untrained = true, Trained = true, Expert = true, Master = true, Legendary = true,
 };
@@ -139,7 +141,30 @@ function buildRollCard(rSource, rTarget, rRoll, tMessages)
 	if not fBuild then
 		return {};
 	end
-	return fBuild(rSource, rTarget, rRoll, tMessages) or {};
+	local tExtra = fBuild(rSource, rTarget, rRoll, tMessages) or {};
+	fitTagsToRow(tExtra.tTags);
+	return tExtra;
+end
+
+-- Pills wrap nowhere: a row wider than the card stretches it past the chat.
+-- Builders list pills most important first, so trailing ones are dropped
+-- until the row fits. Budget measured in FG: each pill costs its text plus
+-- about 3 characters of padding; 51 fits, 56 does not.
+local TAG_ROW_BUDGET = 52;
+function fitTagsToRow(tTags)
+	if type(tTags) ~= "table" then
+		return;
+	end
+	local nUsed = 0;
+	for i, tTag in ipairs(tTags) do
+		nUsed = nUsed + #(tTag.sText or "") + 3;
+		if nUsed > TAG_ROW_BUDGET then
+			for j = #tTags, i, -1 do
+				table.remove(tTags, j);
+			end
+			return;
+		end
+	end
 end
 
 -- The text of the roll's own message (the first one its handler sent).
@@ -192,6 +217,7 @@ end
 -- "[Trained]" and friends, as written by the skill/save/init roll builders.
 function getProficiency(sDesc)
 	for sProf in (sDesc or ""):gmatch("%[(%a+)%]") do
+		sProf = sProf:sub(1, 1):upper() .. sProf:sub(2):lower();
 		if _tProficiencies[sProf] then
 			return sProf;
 		end
@@ -289,6 +315,22 @@ function getRollLabel(sDesc)
 	return StringManager.trim(s);
 end
 
+-- A defense value players may read on a card: their own side's. NPC AC and
+-- DCs stay with the GM, as in the ruleset's own chat.
+function isDefensePublic(rTarget)
+	return (type(rTarget) == "table") and ActorManager.isFaction(rTarget, "friend");
+end
+
+-- Fields only the GM may see go out as a private update to the card the
+-- builder is about to send (the update waits if it outruns the card).
+function revealToGM(tExtra, tGMOnly)
+	if next(tGMOnly) == nil then
+		return;
+	end
+	tExtra.sCardId = tExtra.sCardId or ChatCardsManager.nextCardId();
+	ChatCardsManager.sendCardFieldsUpdate(tExtra.sCardId, tGMOnly, true);
+end
+
 -- Card id for a roll the host finishes (see onNotifyApplySave).
 local function takeCardMark(sDesc)
 	local sId = (sDesc or ""):match("%[" .. CARD_TAG .. " ([^%]]+)%]");
@@ -323,13 +365,30 @@ _tBuilders.attack = function(rSource, rTarget, rRoll)
 		sMods = buildModBreakdown(rRoll, sLabel, table.concat(rRoll.aMessages or {}, " ")),
 		tTags = {},
 	};
+	-- What players may see follows the ruleset: the target's AC only when
+	-- it is on their side, the outcome only as SHRR allows. The GM's copy
+	-- gets the rest through a private update (see revealToGM).
+	local tGMOnly = {};
 	if rTarget then
-		tExtra.sLine1 = "Target: " .. ChatCardsManager.getActorName(rTarget)
-			.. (nDefense and (" (AC " .. nDefense .. ")") or "");
+		local sName = "Target: " .. ChatCardsManager.getActorName(rTarget);
+		tExtra.sLine1 = sName;
+		if nDefense then
+			local sAC = sName .. " (AC " .. nDefense .. ")";
+			local sFormula = ChatCardsManager.buildDiceFormula(rRoll.aDice, rRoll.nMod or 0) .. " vs " .. nDefense;
+			if isDefensePublic(rTarget) then
+				tExtra.sLine1 = sAC;
+				tExtra.sFormula = sFormula;
+			else
+				tGMOnly.sLine1 = sAC;
+				tGMOnly.sFormula = sFormula;
+			end
+		end
+		if (tExtra.sOutcome ~= "") and not ActionsManager.getShowResultToPlayer(rSource, rTarget) then
+			tGMOnly.sOutcome = tExtra.sOutcome;
+			tExtra.sOutcome = "";
+		end
 	end
-	if nDefense then
-		tExtra.sFormula = ChatCardsManager.buildDiceFormula(rRoll.aDice, rRoll.nMod or 0) .. " vs " .. nDefense;
-	end
+	revealToGM(tExtra, tGMOnly);
 
 	local tNat = getNatTag(rRoll);
 	if tNat then
@@ -538,7 +597,11 @@ _tBuilders.vsdc = function(rSource, rTarget, rRoll)
 	if sDesc:match("%[MULTI ATK") then
 		table.insert(tExtra.tTags, { sText = "MAP", sStyle = "negative" });
 	end
+	-- Traits fill what is left of one row of pills.
 	for _, sTrait in ipairs(getTraits(sDesc)) do
+		if #tExtra.tTags >= MAX_CHECK_TAGS then
+			break;
+		end
 		table.insert(tExtra.tTags, { sText = sTrait });
 	end
 	return tExtra;
@@ -726,18 +789,42 @@ function onApplyVsDC(rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...)
 	if not sCardId then
 		return _fApplyVsDC(rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...);
 	end
-	local tLines = captureResultLines(_fApplyVsDC, rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...);
+	-- applyVsDC keeps the DC it works out in a local: catch it on its way
+	-- into getd20CheckResult.
+	local nDC = nil;
+	local fCheckResult = GameSystem.getd20CheckResult;
+	GameSystem.getd20CheckResult = function(nFirstDie, nTotal, nDefense, ...)
+		nDC = tonumber(nDefense);
+		return fCheckResult(nFirstDie, nTotal, nDefense, ...);
+	end
+	local bOk, tLines = pcall(captureResultLines, _fApplyVsDC, rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...);
+	GameSystem.getd20CheckResult = fCheckResult;
+	if not bOk then
+		error(tLines, 0);
+	end
 	local tLine = tLines[1];
 	if not tLine then
 		return;
 	end
 	-- The degree closes the line, unbracketed.
 	local tFields = { sOutcome = readDegree(tLine.sText:match("%]%s*([%u%s]+)$") or "") };
+	local bSecretResult = bSecret or isResultSecret(tLine);
+	if nDC and (type(rTarget) == "table") then
+		local sDefense = (type(rRoll) == "table") and (rRoll.sTargetDefense or "") or "";
+		sDefense = (sDefense ~= "") and (StringManager.capitalize(sDefense) .. " ") or "";
+		local sLine1 = "Target: " .. ChatCardsManager.getActorName(rTarget) .. " (" .. sDefense .. "DC " .. nDC .. ")";
+		-- An NPC's DC is the GM's even when the degree is public.
+		if bSecretResult or isDefensePublic(rTarget) then
+			tFields.sLine1 = sLine1;
+		else
+			ChatCardsManager.sendCardFieldsUpdate(sCardId, { sLine1 = sLine1 }, true);
+		end
+	end
 	local tDegree = getDegreeEffectTag(tLine.sText);
 	if tDegree then
 		tFields.sAddTags = ChatCardsManager.encodeTags({ tDegree });
 	end
-	ChatCardsManager.sendCardFieldsUpdate(sCardId, tFields, bSecret or isResultSecret(tLine));
+	ChatCardsManager.sendCardFieldsUpdate(sCardId, tFields, bSecretResult);
 end
 
 --

@@ -18,13 +18,13 @@ automatically.
 
 | In game | Card | Notes |
 | --- | --- | --- |
-| Strike / spell attack / combat maneuver | Roll card | Title "Melee Strike", "Ranged Strike", "Spell Attack" or "Combat Maneuver". "Target: Goblin (AC 18)". Modifier line: weapon bonus, Effects, MAP, range or volley penalty. Outcome Critical Hit / Hit / Miss / Critical Miss (only against a target, as in the ruleset). Pills: Nat 20 / Nat 1, Off-guard, Cover (lesser/greater), Concealed, Hidden, Blinded, Dazzled, Agile, Keen, Volley, the flat check DC a hit needs, and the weapon traits that change the roll or the hit (Agile, Backstabber, Deadly, Fatal, Forceful, Sweep, Volley…; the rest stay on the sheet). Strike 2/3 from the sheet show the MAP the stored total already includes (-5/-10, -4/-8 agile) |
+| Strike / spell attack / combat maneuver | Roll card | Title "Melee Strike", "Ranged Strike", "Spell Attack" or "Combat Maneuver". "Target: Goblin (AC 18)": the AC (and "vs 18") only on the GM's copy unless the target is on the players' side; the outcome reaches players only as SHRR allows, the GM's copy always has it (private card update). Modifier line: weapon bonus, Effects, MAP, range or volley penalty. Outcome Critical Hit / Hit / Miss / Critical Miss (only against a target, as in the ruleset). Pills: Nat 20 / Nat 1, Off-guard, Cover (lesser/greater), Concealed, Hidden, Blinded, Dazzled, Agile, Keen, Volley, the flat check DC a hit needs, and the weapon traits that change the roll or the hit (Agile, Backstabber, Deadly, Fatal, Forceful, Sweep, Volley…; the rest stay on the sheet). Strike 2/3 from the sheet show the MAP the stored total already includes (-5/-10, -4/-8 agile) |
 | Miss-chance flat check (concealed DC 5, hidden DC 11) | Roll card | Title "Flat Check", "DC: 5 (Concealed)", the weapon, outcome Hit / Critical Hit / Miss |
 | Skill and Perception checks | Roll card | Title "Athletics Check". "DC: 18" and the degree of success when the roll had a DC (the GM's action DC or the party sheet's). Pills: Nat 20/1, proficiency rank, Assurance, Assist, degree changes from SKILLRESULT effects |
 | Initiative | Roll card | Title "Initiative", the skill it was rolled with on the modifier line, proficiency pill |
 | Ability checks (party sheet) | Roll card | Title "Strength Check", DC and degree |
 | Saving throw | Roll card | Title "Reflex Save", "DC: 22 vs Mage" for a save against a caster, degree. Pills: Nat 20/1, Basic, proficiency, the effect's traits. The host has the last word (Evasion, Improved Evasion, SAVERESULT effects, what the degree means for a basic save): it rewrites the card's outcome and adds Evasion / Half Damage / No Damage / Double Damage pills |
-| Skill actions vs DC (Demoralize, Trip, Recall Knowledge…) | Roll card | Title from the action, "Target: Goblin" (or "Intimidation vs. Will"), modifier line, proficiency, MAP and trait pills. The degree arrives from the host, which works out the DC from the target's defense |
+| Skill actions vs DC (Demoralize, Trip, Recall Knowledge…) | Roll card | Title from the action, "Target: Goblin" (or "Intimidation vs. Will"), modifier line, proficiency, MAP and trait pills. The degree arrives from the host, which works out the DC from the target's defense; the host's update also writes "Target: Goblin (Will DC 13)", the DC on the GM's copy only for NPC targets |
 | Flat checks (persistent damage, NPC automation) | Roll card | "DC: 15", "Persistent damage: 1d6 fire", degree, Ends pill when the effect ends |
 | Recovery check (dying PC) | Roll card | "DC: 12", degree. Pills: Dying 2->1, Stable, Wounded 0->1, Dead! |
 | Damage roll | Damage card | Title "Damage" or "Critical Damage", weapon/spell and formula, per-type totals on the modifier line ("Slashing 9 · Slashing (critical) 6"). Pills: Critical, Deadly d8, Fatal d10, Half, Not Critical, Persistent 1d6 fire. Result drags onto a token to apply it, like native chat |
@@ -100,17 +100,24 @@ card ids in a short list that `addCard` drains.
 - Spell and activity use, `[SAVE VS]` announcements without a target and
   activity result texts (`chatresult_*` modes) are phase 2. The untargeted
   `[SAVE VS]` message is currently dropped by the d20 `SAVE` roll tag.
-- Cards show outcomes even with results hidden from players (SHRR), except
-  for the host-resolved saves and skill actions, which respect it — the same
-  as the 5E adapter for attacks.
+- Visibility follows the ruleset: NPC AC and DCs never reach players;
+  outcomes follow SHRR (and the target's visibility) for Strikes, saves and
+  skill actions. The GM's copy gets hidden fields through a private card
+  update (`revealToGM`). Other rolls (skill vs a GM DC, flat checks) still
+  show their outcome to everyone.
+- Pills never wrap, so a row wider than the card stretches it past the
+  chat: `fitTagsToRow` drops trailing pills past a measured width budget.
+  Pills a host update appends (Evasion, Half Damage) are not re-measured.
 - Shield repair, stored/combined damage and XP awards stay plain notices.
 - Rerolled damage (`reroll*` types) is not re-carded (as on Daggerheart).
 - Verified in FG (Kingmaker, host, via the fg-bridge test bridge): PC
   Strikes 1-3 against a target (AC, outcome, MAP, traits), NPC Strike (Nat
-  20, Critical Hit), weapon damage and the applied card, skill check,
-  initiative, saves (plain and against a caster's DC, with Basic) and a
-  recovery check (Dying 1->2).
-- Not yet verified in play: card/update ordering for host-resolved rolls
-  over the network (needs a player client), skill actions vs DC
-  (Demoralize), critical damage, drag-to-apply of PF2 damage from a card,
-  secret (dice-tower) skill actions, SHRR on.
+  20, Critical Hit), weapon damage and the applied card, critical damage
+  (Deadly d10, per-type totals), drag-to-apply of a damage card onto the
+  combat tracker, skill check, initiative, saves (plain and against a
+  caster's DC, with Basic), Demoralize (target's Will DC, Untrained,
+  degree from the host), a recovery check (Dying 1->2), and SHRR off/on
+  (players' copy without NPC AC/DC or hidden outcomes; GM's copy complete).
+- Not yet verified in play: what a connected player client actually shows
+  and card/update ordering over the network (needs a second client),
+  secret (dice-tower) skill actions.
