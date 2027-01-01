@@ -95,6 +95,24 @@ function onInit()
 	ActionAttack.getRoll = onAttackGetRoll;
 	_fDamageGetRoll = ActionDamage.getRoll;
 	ActionDamage.getRoll = onDamageGetRoll;
+	-- Players roll their own saves (PCRL): the target's PCROLL effect
+	-- becomes a prompt card with the save button.
+	ChatCardsManager.registerCardClass(CARD_PCROLL, "chatcard_applied");
+	ChatCardsManager.registerCardAction(ACTION_PCROLL, {
+		sIcon = "button_action_save",
+		fLabel = function(tData, sArg)
+			local sSave = (sArg or ""):match("^(%a+)") or "";
+			return "Roll " .. (_tSaveLabels[sSave] or StringManager.capitalize(sSave)) .. " Save";
+		end,
+		sDoneLabel = "Save rolled",
+		fAvailable = isPCRollAvailable,
+		fDone = isPCRollDone,
+		fRun = rollPCRollSave,
+	});
+	if EffectManagerPFRPG2 and EffectManagerPFRPG2.setPCRollData then
+		_fSetPCRollData = EffectManagerPFRPG2.setPCRollData;
+		EffectManagerPFRPG2.setPCRollData = onSetPCRollData;
+	end
 	ChatCardsManager.registerCardMenuItem("pf2_heroreroll", {
 		sLabel = "Reroll with a Hero Point",
 		sIcon = "heropoints",
@@ -103,6 +121,7 @@ function onInit()
 		fRun = heroReroll,
 	});
 	ChatCardsManager.registerCardAction(ACTION_APPLY_DYING, {
+		sIcon = "button_action_effect",
 		fLabel = getApplyDyingLabel,
 		fAvailable = isApplyDyingAvailable,
 		fRun = applyDying,
@@ -110,11 +129,13 @@ function onInit()
 		fDone = isDyingApplied,
 	});
 	ChatCardsManager.registerCardAction(ACTION_RECOVERY, {
+		sIcon = "button_roll",
 		sLabel = "Roll Recovery Check",
 		fAvailable = isRecoveryAvailable,
 		fRun = rollRecovery,
 	});
 	ChatCardsManager.registerCardAction(ACTION_STRIKE_DAMAGE, {
+		sIcon = "button_action_damage",
 		fLabel = function(tData)
 			return ((tData.sOutcome or "") == "Critical Hit") and "Roll Critical Damage" or "Roll Damage";
 		end,
@@ -143,6 +164,8 @@ function onInit()
 	ChatCardsManager.registerMessageFormatter(formatTurnMessage);
 	ChatCardsManager.registerMessageFormatter(formatHeroPointMessage);
 	ChatCardsManager.registerMessageFormatter(formatEffectMessage);
+	ChatCardsManager.registerMessageFormatter(formatPCRollNotice);
+	ChatCardsManager.setEffectDescriber(describeEffect);
 	ChatCardsManager.registerMessageFormatter(formatActivityMessage);
 	ChatCardsManager.registerMessageFormatter(formatActivityResult);
 
@@ -192,7 +215,7 @@ function onInit()
 		});
 		-- The spell's save-vs reaches each target's client through an OOB
 		-- that only carries the desc; the row marker rides in it.
-		ChatCardsManager.registerDescMarkTypes({ "castsave", "spellsave" });
+		ChatCardsManager.registerDescMarkTypes({ "castsave", "spellsave", "vsdc" });
 		ActionsManager.registerResultHandler("cast", onSpellCastRoll);
 		-- A save-vs with no target only announces the DC, in a message the
 		-- d20 SAVE tag drops: it becomes a DC card instead.
@@ -227,18 +250,29 @@ function buildRollCard(rSource, rTarget, rRoll, tMessages)
 	end
 	ChatCardsManager.fitTagsToRow(tExtra.tTags);
 	stashForReroll(rSource, rTarget, rRoll, tExtra);
-	-- A power card's Check row: the total (its degree is on the roll card,
-	-- decided on the host).
-	if _tCheckRowTypes[rRoll.sType or ""] then
+	-- A power card's Check row: the total, tinted by its degree when the
+	-- roll card already has one (a skill check with a DC). A check against
+	-- a DC the host works out (vsdc) is written by the host alone, with its
+	-- degree (onApplyVsDC): two writers would race.
+	if _tCheckRowTypes[rRoll.sType or ""] and (rRoll.sType ~= "vsdc") then
 		local tMark = ChatCardsManager.getRollMark(rRoll);
 		if tMark then
 			ChatCardsManager.sendActionResultDirect(tMark, tMark.bSecret or ChatCardsManager.isRollSecret(rRoll),
-				"add", tostring(rRoll.nTotal or ActionsManager.total(rRoll)), "");
+				"add", getCheckRowEntry(rRoll, tExtra.sOutcome), degreeStyle(tExtra.sOutcome or ""));
 		end
 	end
 	return tExtra;
 end
 
+
+-- A Check row entry: the total, "Crit" on either critical.
+function getCheckRowEntry(rRoll, sDegree)
+	local sEntry = tostring(rRoll.nTotal or ActionsManager.total(rRoll));
+	if (sDegree or ""):match("^Critical") then
+		sEntry = sEntry .. " Crit";
+	end
+	return sEntry;
+end
 
 -- The text of the roll's own message (the first one its handler sent).
 local function getRollMessageText(rRoll, tMessages)
@@ -371,6 +405,28 @@ function buildModBreakdown(rRoll, sSourceLabel, sExtraText)
 	local sVolley = sText:match("%[VOLLEY ([%+%-]?%d+)%]");
 	if sVolley then
 		add("Volley", sVolley);
+	end
+	-- The modifier box's entries (CoreRPG appends "[Flanking +2, Test -1]",
+	-- a bare "+2" for the free adjustment). Only brackets where every part
+	-- is "label ±n" with a lowercase letter in the label: the ruleset's own
+	-- tags are upper case ("[RANGE -2]").
+	for sBracket in sText:gmatch("%[([^%[%]]+)%]") do
+		local tParts = {};
+		local bStack = true;
+		for sPart in (sBracket .. ","):gmatch("([^,]*),") do
+			sPart = StringManager.trim(sPart);
+			local sLabel, sValue = sPart:match("^(.-)%s*([%+%-]%d+)$");
+			if not sLabel or ((sLabel ~= "") and not sLabel:match("%l")) then
+				bStack = false;
+				break;
+			end
+			table.insert(tParts, { sLabel = (sLabel ~= "") and sLabel or "Modifier", sValue = sValue });
+		end
+		if bStack and (#tParts > 0) then
+			for _, tPart in ipairs(tParts) do
+				add(tPart.sLabel, tPart.sValue);
+			end
+		end
 	end
 	if ((sSourceLabel or "") == "") then
 		sSourceLabel = "Base";
@@ -678,6 +734,9 @@ _tBuilders.vsdc = function(rSource, rTarget, rRoll)
 	};
 	if (type(rTarget) == "table") then
 		tExtra.sLine1 = "Target: " .. ChatCardsManager.getActorName(rTarget);
+	elseif sVs and sVs:lower():match("vs%.%s*fixed$") then
+		-- A fixed DC (Treat Wounds): the host's update writes "DC: 15".
+		tExtra.sLine1 = "";
 	elseif sVs then
 		tExtra.sLine1 = StringManager.capitalize(sVs):gsub(" vs%. (%l)", function(c) return " vs. " .. c:upper(); end);
 	end
@@ -729,6 +788,9 @@ _tBuilders.flatcheck = function(rSource, rTarget, rRoll, tMessages)
 	return tExtra;
 end
 
+-- "1 → 0" in pills (the ruleset writes "1->0").
+ARROW = " \226\134\146 ";
+
 -- Recovery checks (dying PCs): DC 10 + dying, the dying value moves by the
 -- degree, and reaching 0 stabilizes with one more wounded.
 _tBuilders.recovery = function(rSource, rTarget, rRoll, tMessages)
@@ -743,14 +805,14 @@ _tBuilders.recovery = function(rSource, rTarget, rRoll, tMessages)
 	local sFrom, sTo = sText:match("%[DYING: (%d+)%->(%d+)%]");
 	if sFrom then
 		local bBetter = (tonumber(sTo) or 0) < (tonumber(sFrom) or 0);
-		table.insert(tExtra.tTags, { sText = "Dying " .. sFrom .. "->" .. sTo, sStyle = bBetter and "positive" or "negative" });
+		table.insert(tExtra.tTags, { sText = "Dying " .. sFrom .. ARROW .. sTo, sStyle = bBetter and "positive" or "negative" });
 	end
 	if sText:match("%[STABLE%]") then
 		table.insert(tExtra.tTags, { sText = "Stable", sStyle = "positive" });
 	end
 	local sWFrom, sWTo = sText:match("%[WOUNDED (%d+)%->(%d+)%]");
 	if sWFrom then
-		table.insert(tExtra.tTags, { sText = "Wounded " .. sWFrom .. "->" .. sWTo, sStyle = "negative" });
+		table.insert(tExtra.tTags, { sText = "Wounded " .. sWFrom .. ARROW .. sWTo, sStyle = "negative" });
 	end
 	if sText:match("%[DEAD!%]") then
 		table.insert(tExtra.tTags, { sText = "Dead!", sStyle = "negative" });
@@ -926,7 +988,22 @@ function onApplyVsDC(rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...)
 		tFields.sResult1 = getActivityResultText(rRoll.sActionNodeName, sDegree);
 	end
 	local bSecretResult = bSecret or isResultSecret(tLine);
-	if nDC and (type(rTarget) == "table") then
+	-- The power card's Check row: the total again, now in its degree's
+	-- colour (replacing the plain entry the roller's client sent).
+	local tMark = (type(rRoll) == "table") and ChatCardsManager.getRollMark(rRoll) or nil;
+	if tMark then
+		-- The total as the host's line states it ("... [25] CRITICAL
+		-- SUCCESS"): the host's copy of the roll may not add up the same.
+		local sTotal = tLine.sText:match("%[(%-?%d+)%]%s*[%u%s]+$");
+		local sEntry = sTotal and getCheckRowEntry({ nTotal = tonumber(sTotal) }, tFields.sOutcome)
+			or getCheckRowEntry(rRoll, tFields.sOutcome);
+		ChatCardsManager.sendActionResultDirect(tMark, tMark.bSecret or bSecretResult,
+			"set", sEntry, degreeStyle(tFields.sOutcome));
+	end
+	if nDC and (type(rTarget) ~= "table") then
+		-- A fixed DC, the activity's own: public.
+		tFields.sLine1 = "DC: " .. nDC;
+	elseif nDC and (type(rTarget) == "table") then
 		local sDefense = (type(rRoll) == "table") and (rRoll.sTargetDefense or "") or "";
 		sDefense = (sDefense ~= "") and (StringManager.capitalize(sDefense) .. " ") or "";
 		local sLine1 = "Target: " .. ChatCardsManager.getActorName(rTarget) .. " (" .. sDefense .. "DC " .. nDC .. ")";
@@ -1292,9 +1369,21 @@ function formatApplyMessage(msg, sText)
 		local nodeCT = findCTByName(sTarget);
 		local rTarget = nodeCT and ActorManager.resolveActor(nodeCT);
 		if rTarget and ActorManager.isPC(rTarget) and isAtZeroHP(rTarget) then
-			local nDying = ((sRest or ""):match("CRITICAL") and 2 or 1);
+			local bCritical = (sRest or ""):match("CRITICAL") ~= nil;
+			local nDying = bCritical and 2 or 1;
 			tCard.sActorNode = ActorManager.getCreatureNodeName(rTarget);
 			tCard.sAction = ACTION_APPLY_DYING .. ":" .. nDying;
+			-- What happened, first: why the card offers Dying, and its value.
+			local nodeChar = ActorManager.getCreatureNode(rTarget);
+			local nWounded = nodeChar and DB.getValue(nodeChar, "hp.wounded", 0) or 0;
+			-- Non-breaking spaces keep "Dying 1." from splitting at a wrap.
+			local NB = "\194\160";
+			local sWhy = "Down to 0" .. NB .. "HP and unconscious: Dying" .. NB .. nDying
+				.. (bCritical and (" (critical" .. NB .. "hit)") or "");
+			if nWounded > 0 then
+				sWhy = sWhy .. " + Wounded" .. NB .. nWounded .. " = Dying" .. NB .. (nDying + nWounded);
+			end
+			tCard.sNotes = sWhy .. "." .. ((tCard.sNotes ~= "") and ("\n" .. tCard.sNotes) or "");
 		end
 	end
 	ChatCardsManager.addCard("chatcard_applied", tCard);
@@ -1412,6 +1501,370 @@ function heroReroll(tData)
 end
 
 --
+--	EFFECTS IN PLAIN WORDS
+--
+
+-- The effect cards show what an effect means at the table; its code stays
+-- in the combat tracker. Conditions (Player Core), by name without
+-- hyphens; "N" stands for the condition's value.
+local _tConditionMeanings = {
+	blinded = "can't see: everything is hidden to them, -4 status penalty to Perception checks",
+	broken = "the item can't be used for its normal function",
+	clumsy = "-N status penalty to Dexterity-based checks and DCs, including AC, Reflex saves and ranged attacks",
+	concealed = "anything targeting them needs a DC 5 flat check",
+	confused = "off-guard, attacks or moves at random and can't use reactions",
+	controlled = "another creature decides their actions",
+	dazzled = "everything is concealed to them",
+	dead = "dead",
+	deafened = "can't hear: -2 status penalty to Perception checks, DC 5 flat check for auditory actions",
+	doomed = "dies at Dying 4 minus N",
+	drained = "-N status penalty to Constitution-based checks, loses N HP per level",
+	dying = "unconscious and near death; dies at Dying 4",
+	encumbered = "clumsy 1 and a -10-foot penalty to all Speeds",
+	enfeebled = "-N status penalty to Strength-based rolls and DCs, including melee attacks and damage",
+	fascinated = "-2 status penalty to Perception and skill checks; can't use concentrate actions unrelated to the fascination",
+	fatigued = "-1 status penalty to AC and saves; can't use exploration activities",
+	fleeing = "must spend their actions getting away from the source",
+	frightened = "-N status penalty to all checks and DCs; drops by 1 at the end of each turn",
+	grabbed = "off-guard and immobilized; manipulate actions need a DC 5 flat check",
+	hidden = "their position is known but they can't be seen (DC 11 flat check to target them)",
+	immobilized = "can't use actions with the move trait",
+	invisible = "can't be seen by those without see invisibility",
+	observed = "in plain view",
+	offguard = "-2 circumstance penalty to AC",
+	flatfooted = "-2 circumstance penalty to AC",
+	paralyzed = "off-guard and can't act, except Recall Knowledge and purely mental actions",
+	petrified = "turned to stone: can't act or sense anything",
+	prone = "off-guard and -2 circumstance penalty to attack rolls; can only Crawl or Stand",
+	quickened = "gains 1 extra action at the start of each turn",
+	restrained = "off-guard and immobilized; can only try to Escape or Force Open",
+	sickened = "-N status penalty to all checks and DCs; can't willingly ingest anything",
+	slowed = "loses N actions at the start of each turn",
+	stunned = "loses N actions",
+	stupefied = "-N status penalty to Intelligence-, Wisdom- and Charisma-based checks and DCs; DC 5 + N flat check to cast spells",
+	unconscious = "can't act; blinded, off-guard and -4 status penalty to AC, Perception and Reflex saves",
+	undetected = "their location is unknown",
+	unnoticed = "nobody is aware of them",
+	wounded = "Dying goes up by N more when knocked out",
+	friendly = "attitude: friendly",
+	helpful = "attitude: helpful",
+	hostile = "attitude: hostile",
+	indifferent = "attitude: indifferent",
+	unfriendly = "attitude: unfriendly",
+};
+local _tConditionLabels = { offguard = "Off-Guard", flatfooted = "Flat-Footed" };
+
+-- Bonus tags: what they modify.
+local _tBonusTargets = {
+	ATK = "attack rolls", AC = "AC", SAVE = "saving throws", FORT = "Fortitude saves",
+	REF = "Reflex saves", WILL = "Will saves", SKILL = "skill checks", INIT = "initiative",
+	DMG = "damage", HEAL = "healing", ABIL = "ability checks",
+	STR = "Strength checks", DEX = "Dexterity checks", CON = "Constitution checks",
+	INT = "Intelligence checks", WIS = "Wisdom checks", CHA = "Charisma checks",
+};
+local _tBonusTypes = { circumstance = true, item = true, proficiency = true, status = true };
+local _tCovers = {
+	COVER = "standard cover: +2 circumstance bonus to AC, Reflex saves and Stealth",
+	LCOVER = "lesser cover: +1 circumstance bonus to AC",
+	GCOVER = "greater cover: +4 circumstance bonus to AC, Reflex saves and Stealth",
+};
+
+local function signedWords(nValue, sType, sTarget)
+	local sKind = (nValue < 0) and "penalty" or "bonus";
+	local sAmount = ((nValue < 0) and "-" or "+") .. math.abs(nValue);
+	return sAmount .. ((sType ~= "") and (" " .. sType) or "") .. " " .. sKind .. " to " .. sTarget;
+end
+
+-- "ATK: 1 status", "SKILL: -2 circumstance, stealth", "DMG: 1d6 fire",
+-- "RESIST: 5 fire", "IMMUNE: poison" -> words, or nil when unknown.
+local function describeTag(sTag, sRest)
+	local tWords = {};
+	for sWord in sRest:gmatch("[^%s,]+") do
+		table.insert(tWords, sWord);
+	end
+	if _tCovers[sTag] and (sRest == "") then
+		return _tCovers[sTag];
+	end
+	if sTag == "CONC" and (sRest == "") then
+		return "concealed: " .. _tConditionMeanings.concealed;
+	end
+	if (sTag == "RESIST") or (sTag == "WEAK") or (sTag == "VULN") then
+		local sN = tWords[1] and tWords[1]:match("^%d+$");
+		local sWhat = table.concat(tWords, " ", sN and 2 or 1);
+		local sKind = (sTag == "RESIST") and "resistance" or "weakness";
+		if sWhat == "" then
+			return nil;
+		end
+		return sKind .. (sN and (" " .. sN) or "") .. " to " .. sWhat;
+	end
+	if sTag == "IMMUNE" then
+		return (sRest ~= "") and ("immune to " .. sRest) or nil;
+	end
+	if sTag == "PCROLL" then
+		-- "PCROLL: reflex {BASIC}{TRAITS:...}{ID:1}": a save the player owes.
+		local sSave = (sRest:match("^(%a+)") or ""):lower();
+		return _tSaveLabels[sSave] and ("must roll a " .. _tSaveLabels[sSave] .. " save") or nil;
+	end
+	if (sTag == "FHEAL") or (sTag == "REGEN") then
+		local sN = sRest:match("^(%d+)$");
+		return sN and (((sTag == "FHEAL") and "fast healing " or "regeneration ") .. sN) or nil;
+	end
+	local sTarget = _tBonusTargets[sTag];
+	if not sTarget or not tWords[1] then
+		return nil;
+	end
+	local sValue = table.remove(tWords, 1);
+	local sType, tFilters = "", {};
+	for _, sWord in ipairs(tWords) do
+		if _tBonusTypes[sWord:lower()] and (sType == "") then
+			sType = sWord:lower();
+		else
+			table.insert(tFilters, sWord);
+		end
+	end
+	local sFilters = table.concat(tFilters, " ");
+	if sValue:match("^[+-]?%d*d%d+") then
+		-- Dice: extra damage or healing ("+1d6 fire damage").
+		if (sTag ~= "DMG") and (sTag ~= "HEAL") then
+			return nil;
+		end
+		local sDice = sValue:gsub("^%+", "");
+		return "+" .. sDice .. ((sType ~= "") and (" " .. sType) or "")
+			.. ((sFilters ~= "") and (" " .. sFilters) or "") .. " " .. sTarget;
+	end
+	local nValue = tonumber(sValue);
+	if not nValue then
+		return nil;
+	end
+	if (sTag == "SKILL") and (sFilters ~= "") then
+		return signedWords(nValue, sType, StringManager.capitalizeAll(sFilters) .. " checks");
+	end
+	local s = signedWords(nValue, sType, sTarget);
+	if sFilters ~= "" then
+		s = s .. " (" .. sFilters .. ")";
+	end
+	return s;
+end
+
+-- "Frightened: 1", "Prone", "PERS: 1d6 fire" -> label, meaning (or nil).
+local function describeCondition(sClause)
+	local sBase, sValue = sClause:match("^([%a%-]+)%s*:%s*(.-)%s*$");
+	if not sBase then
+		sBase, sValue = sClause:match("^([%a%-]+)%s*(%d*)$");
+	end
+	if not sBase then
+		return nil;
+	end
+	if sBase:upper() == "PERS" then
+		return "Persistent Damage", (sValue ~= "") and (sValue .. " persistent damage at the end of each turn; DC 15 flat check to end it") or nil;
+	end
+	local sKey = sBase:lower():gsub("%-", "");
+	local sMeaning = _tConditionMeanings[sKey];
+	if not sMeaning then
+		return nil;
+	end
+	if (sValue ~= "") and not sValue:match("^%d+$") then
+		return nil;
+	end
+	local nValue = tonumber(sValue);
+	if sMeaning:find("N", 1, true) then
+		sMeaning = sMeaning:gsub("%-N ", "-" .. (nValue or 1) .. " "):gsub("N more", (nValue or 1) .. " more")
+			:gsub("loses N actions", "loses " .. (nValue or 1) .. ((nValue or 1) == 1 and " action" or " actions"))
+			:gsub("4 minus N", tostring(4 - (nValue or 1))):gsub("5 %+ N", tostring(5 + (nValue or 1)))
+			:gsub("N HP", (nValue or 1) .. " HP");
+	end
+	local sLabel = _tConditionLabels[sKey] or StringManager.capitalize(sBase:lower());
+	if nValue then
+		sLabel = sLabel .. " " .. nValue;
+	end
+	return sLabel, sMeaning;
+end
+
+-- The describer (ChatCardsManager.setEffectDescriber): the effect's name
+-- and what it does. A clause it doesn't understand (custom tags) leaves
+-- only the name, or the whole string when the effect has no name.
+--   "Bless; ATK: 1 status"  -> "Bless", "+1 status bonus to attack rolls."
+--   "Frightened: 2"         -> "Frightened 2", "-2 status penalty to ..."
+--   "Prone; Grabbed"        -> "Prone, Grabbed", "Prone: ...; Grabbed: ..."
+--   "ATK: 1 status"         -> "+1 status bonus to attack rolls"
+function describeEffect(sEffect, bNameOnly)
+	sEffect = StringManager.trim((sEffect or ""):gsub("%*$", ""));
+	if sEffect == "" then
+		return nil;
+	end
+	local sName = nil;
+	local tConditions, tMeanings = {}, {};
+	local bUnknown = false;
+	local nClause = 0;
+	for sClause in (sEffect .. ";"):gmatch("([^;]*);") do
+		sClause = StringManager.trim(sClause);
+		if sClause ~= "" then
+			nClause = nClause + 1;
+			local sLabel, sMeaning = describeCondition(sClause);
+			if sLabel and sMeaning then
+				table.insert(tConditions, sLabel);
+				table.insert(tMeanings, { sLabel = sLabel, sText = sMeaning });
+			else
+				local sTag, sRest = sClause:match("^(%u+)%s*:%s*(.-)%s*$");
+				if not sTag then
+					sTag, sRest = sClause:match("^(%u+)$"), "";
+				end
+				local sWords = sTag and describeTag(sTag, sRest);
+				if sWords then
+					table.insert(tMeanings, { sText = sWords });
+				elseif (nClause == 1) and not sClause:find(":", 1, true) then
+					sName = sClause;
+				else
+					bUnknown = true;
+				end
+			end
+		end
+	end
+	if bUnknown then
+		return sName or sEffect, "";
+	end
+	if not sName then
+		if #tConditions == 0 then
+			-- Rules tags only: their words are the name.
+			local tWords = {};
+			for _, t in ipairs(tMeanings) do
+				table.insert(tWords, t.sText);
+			end
+			local sWords = table.concat(tWords, "; ");
+			return sWords:sub(1, 1):upper() .. sWords:sub(2), "";
+		end
+		sName = table.concat(tConditions, ", ");
+	end
+	if bNameOnly then
+		return sName, "";
+	end
+	-- A lone condition that is the name needs no label before its meaning.
+	local bLabels = (#tMeanings > 1) or (sName ~= (tMeanings[1] and tMeanings[1].sLabel));
+	-- One line per condition; plain modifiers share a line.
+	local tLines, tPlain = {}, {};
+	for _, t in ipairs(tMeanings) do
+		if bLabels and t.sLabel then
+			table.insert(tLines, t.sLabel .. ": " .. t.sText .. ".");
+		else
+			table.insert(tPlain, t.sText);
+		end
+	end
+	if #tPlain > 0 then
+		local sPlain = table.concat(tPlain, "; ");
+		table.insert(tLines, 1, sPlain:sub(1, 1):upper() .. sPlain:sub(2) .. ".");
+	end
+	return sName, table.concat(tLines, "\n");
+end
+
+--
+--	PLAYERS ROLL THEIR OWN SAVES (PCRL)
+--
+
+-- With PCRL on, a save the GM calls for is not rolled for the target: it
+-- gets a "PCROLL: reflex {BASIC}{TRAITS:...}{ID:n}" effect, which the
+-- player's own save roll picks up and the host resolves against the DC it
+-- keeps. The effect's notice becomes a prompt card: who must roll what,
+-- against which power, with the save button for the PC's owner (and GM).
+CARD_PCROLL = "pf2_pcroll";
+ACTION_PCROLL = "pf2_pcrollsave";
+_fSetPCRollData = nil;
+local _tPCRollNames = {};
+_tSaveLabels = { fortitude = "Fortitude", reflex = "Reflex", will = "Will" };
+
+-- The ruleset keeps the power's name in a table of its own: caught here
+-- (host) by the id it hands out.
+function onSetPCRollData(sName, ...)
+	local sId = _fSetPCRollData(sName, ...);
+	if sId then
+		_tPCRollNames[tostring(sId)] = sName;
+	end
+	return sId;
+end
+
+function formatPCRollNotice(msg, sText)
+	local sEffect = sText:match("%['(PCROLL:[^']*)'%]");
+	if not sEffect then
+		return false;
+	end
+	if not Session.IsHost then
+		return true;
+	end
+	local sSave = (sEffect:match("^PCROLL:%s*(%a+)") or ""):lower();
+	local sId = sEffect:match("{ID:([^}]*)}") or "";
+	local sTarget = sText:match("%[to ([^%]]+)%]") or "";
+	local nodeCT = findCTByName(sTarget);
+	if (sSave == "") or not nodeCT then
+		return false;
+	end
+	local rTarget = ActorManager.resolveActor(nodeCT);
+	-- The button shares the pills' row: only Basic, which changes what the
+	-- save does (the save card shows the traits).
+	local tTags = {};
+	if sEffect:match("{BASIC}") then
+		table.insert(tTags, { sText = "Basic" });
+	end
+	local sPower = _tPCRollNames[sId];
+	ChatCardsManager.sendCardOOB({
+		sCardType = CARD_PCROLL,
+		sCardId = ChatCardsManager.nextCardId(),
+		sTarget = sTarget,
+		sVerb = "must roll a",
+		sAmount = (_tSaveLabels[sSave] or StringManager.capitalize(sSave)) .. " save",
+		sOf = sPower and (" against " .. StringManager.capitalizeAll(sPower)) or "",
+		sNotes = "",
+		sTags = ChatCardsManager.encodeTags(tTags),
+		sActorNode = rTarget and ActorManager.getCreatureNodeName(rTarget) or "",
+		sAction = ACTION_PCROLL .. ":" .. sSave .. ":" .. sId,
+	}, false);
+	return true;
+end
+
+local function getPCRollTarget(tData)
+	local sNode = tData and tData.sActorNode or "";
+	return (sNode ~= "") and ActorManager.resolveActor(sNode) or nil;
+end
+
+-- Still pending while the target's effect with this id has no result: the
+-- ruleset keeps the effect after the save, with "[RES:SUCCESS]" added for
+-- the damage that follows.
+local function hasPCRollEffect(rActor, sId)
+	for _, tComp in ipairs(EffectManager.getCompsDataByTag(rActor, "PCROLL") or {}) do
+		local sRemainder = tComp.sRemainder or "";
+		if sRemainder:find("{ID:" .. sId .. "}", 1, true) and not sRemainder:find("[RES:", 1, true) then
+			return true;
+		end
+	end
+	return false;
+end
+
+function isPCRollAvailable(tData, sArg)
+	local rActor = getPCRollTarget(tData);
+	local sId = (sArg or ""):match(":(.*)$") or "";
+	if not rActor or not hasPCRollEffect(rActor, sId) then
+		return false;
+	end
+	local nodeActor = ActorManager.getCreatureNode(rActor);
+	return Session.IsHost or (nodeActor and DB.isOwner(nodeActor)) or false;
+end
+
+function isPCRollDone(tData, sArg)
+	local rActor = getPCRollTarget(tData);
+	local sId = (sArg or ""):match(":(.*)$") or "";
+	return rActor and not hasPCRollEffect(rActor, sId) or false;
+end
+
+-- The ruleset's own save roll, which finds the PCROLL effect by save type.
+function rollPCRollSave(tData, sArg)
+	local rActor = getPCRollTarget(tData);
+	local sSave = (sArg or ""):match("^(%a+)");
+	if not (rActor and sSave) then
+		return false;
+	end
+	ActionSave.performRoll(nil, rActor, sSave);
+	return "Save rolled";
+end
+
+--
 --	DYING AND RECOVERY BUTTONS
 --
 
@@ -1492,11 +1945,24 @@ function formatTurnMessage(msg, sText)
 	if not sTag or (sTag ~= Interface.getString("combat_tag_turn")) then
 		return false;
 	end
-	local sSentence = string.format(ChatCardsManager.text("Turn advanced. Is %s turn"), sName)
-		.. " (Speed " .. sSpeed .. " ft.)";
-	ChatCardsManager.addCard("chatcard_system", { sText = sSentence .. (sRest or "") });
-	-- A dying PC's turn: a card with the recovery check.
 	local nodeCT = findCTByName(sName);
+	local sSentence = string.format(ChatCardsManager.text("It's %s's turn"), sName)
+		.. " (Speed " .. sSpeed .. " ft.)";
+	-- The actor's effects (the "show effects on turn" option appends one
+	-- per line, in their code) by the names players know them by.
+	local tNames = {};
+	local tUsed = {};
+	for sLine in (sRest or ""):gmatch("[^\r\n]+") do
+		local sEffect = StringManager.trim(sLine);
+		if sEffect ~= "" then
+			table.insert(tNames, getTurnEffectName(nodeCT, sEffect, tUsed));
+		end
+	end
+	if #tNames > 0 then
+		sSentence = sSentence .. "\nEffects: " .. table.concat(tNames, ", ");
+	end
+	ChatCardsManager.addCard("chatcard_system", { sText = sSentence });
+	-- A dying PC's turn: a card with the recovery check.
 	local rActor = nodeCT and ActorManager.resolveActor(nodeCT);
 	local nodeChar = rActor and ActorManager.isPC(rActor) and ActorManager.getCreatureNode(rActor);
 	local nDying = nodeChar and DB.getValue(nodeChar, "hp.dying", 0) or 0;
@@ -1510,6 +1976,31 @@ function formatTurnMessage(msg, sText)
 		});
 	end
 	return true;
+end
+
+-- An effect line of the turn notice ("IFT: CUSTOM(Hunt Prey Arabus)*":
+-- with the "shorten effects" option only the first clause, marked '*') by
+-- its display name: the character-sheet ability it comes from ("Hunt
+-- Prey"), else the describer's name for it, else the line as it is.
+-- Shortened lines can read alike (two effects opening with the same
+-- clause): each takes the first matching effect not taken yet (tUsed).
+function getTurnEffectName(nodeCT, sLine, tUsed)
+	local sCode = sLine:gsub("%*$", "");
+	for _, nodeEffect in ipairs(nodeCT and UtilityManager.getNodeSortedChildren(nodeCT, "effects") or {}) do
+		local sLabel = DB.getValue(nodeEffect, "label", "");
+		local sPath = DB.getPath(nodeEffect);
+		if not tUsed[sPath] and (sLabel ~= "") and ((sLabel == sCode) or (sLabel:sub(1, #sCode) == sCode)) then
+			tUsed[sPath] = true;
+			local sCharEffect = DB.getValue(nodeEffect, "chareffectlinknode", "");
+			local sName = (sCharEffect ~= "") and DB.getValue(DB.findNode(sCharEffect), "name", "") or "";
+			if sName ~= "" then
+				return sName;
+			end
+			sCode = sLabel;
+			break;
+		end
+	end
+	return describeEffect(sCode, true) or sCode;
 end
 
 -- Hero point awards (party sheet) and spending (double-click on the sheet).
@@ -1552,7 +2043,7 @@ function formatEffectMessage(msg, sText)
 	local sStatus;
 	local sNewValue = sRest:match("^%[VALUE REDUCED%]%s*%->%s*%['(.-)'%]");
 	if sNewValue then
-		sStatus = "was reduced to " .. sNewValue;
+		sStatus = "was reduced to " .. (describeEffect(sNewValue, true) or sNewValue);
 	elseif sRest:match("^%->%s*%[ENDS%]") then
 		sStatus = "ended";
 	elseif sRest:match("^%->%s*%[HIGHER VALUE EXISTS%]") then
@@ -1562,7 +2053,7 @@ function formatEffectMessage(msg, sText)
 		return false;
 	end
 	ChatCardsManager.addCard("chatcard_effect", {
-		sName = StringManager.trim(sEffect),
+		sName = describeEffect(sEffect, true) or StringManager.trim(sEffect),
 		sLogic = "",
 		sTarget = sTarget,
 		sStatus = sStatus,
@@ -1685,12 +2176,20 @@ function getSpellActionText(nodeAction, tData)
 		elseif sKind == "skill" then
 			return SpellManager.getActionSkillText(nodeAction);
 		elseif sKind == "effect" then
+			-- In plain words, like the effect cards: "Bless (1 min): +1
+			-- status bonus to attack rolls" (the code is on the sheet).
 			local sLabel = DB.getValue(nodeAction, "label", "");
+			local sName, sLogic = describeEffect(sLabel, false);
+			sName = sName or sLabel;
 			local sDuration = SpellManager.getActionEffectDurationText(nodeAction);
 			if (sDuration or "") ~= "" then
-				return sLabel .. " (" .. sDuration .. ")";
+				sName = sName .. " (" .. sDuration .. ")";
 			end
-			return sLabel;
+			sLogic = (sLogic or ""):gsub("\n", " "):gsub("%.$", "");
+			if sLogic ~= "" then
+				return sName .. ": " .. sLogic;
+			end
+			return sName;
 		end
 		return "";
 	end);

@@ -468,6 +468,12 @@ function supersedeNotices(msgOOB)
 	end
 end
 
+-- Line breaks compared loosely: the message's "\r" reads back from the
+-- notice's string control as "\n".
+local function sameNoticeText(a, b)
+	return (a or ""):gsub("\r\n?", "\n") == (b or ""):gsub("\r\n?", "\n");
+end
+
 function closeRecentNotice(sText)
 	if not _cList then
 		return false;
@@ -475,7 +481,7 @@ function closeRecentNotice(sText)
 	local tWindows = _cList.getWindows();
 	for j = #tWindows, math.max(1, #tWindows - SUPERSEDE_LOOKBACK + 1), -1 do
 		local w = tWindows[j];
-		if (w.getClass() == "chatcard_notice") and w.text and (w.text.getValue() == sText) then
+		if (w.getClass() == "chatcard_notice") and w.text and sameNoticeText(w.text.getValue(), sText) then
 			w.close();
 			return true;
 		end
@@ -487,7 +493,7 @@ end
 -- message (the same roll made again) is shown until its own card says so.
 function takePendingSupersede(sText)
 	for i, s in ipairs(_tPendingSupersedes) do
-		if s == sText then
+		if sameNoticeText(s, sText) then
 			table.remove(_tPendingSupersedes, i);
 			return true;
 		end
@@ -668,7 +674,8 @@ function getRollMark(rRoll)
 		return nil;
 	end
 	local s = rRoll.sCCMark
-		or (rRoll.sSaveDesc or ""):match("%[" .. MARK_TAG .. " ([^%]]+)%]");
+		or (rRoll.sSaveDesc or ""):match("%[" .. MARK_TAG .. " ([^%]]+)%]")
+		or (rRoll.sDesc or ""):match("%[" .. MARK_TAG .. " ([^%]]+)%]");
 	if not s then
 		return nil;
 	end
@@ -713,7 +720,9 @@ local function stampMarkedRoll(rRoll)
 	-- Save-vs hops to the target's client through ActionPower's OOB,
 	-- which only carries the desc; ride along as a bracketed tag (the
 	-- card texts strip bracketed tags, and the native chat is hidden).
-	if _tDescMarkTypes[rRoll.sType or ""] then
+	-- Once: a roll may pass through more than one of the wrapped entry
+	-- points (performAction, then the multi-action path).
+	if _tDescMarkTypes[rRoll.sType or ""] and not (rRoll.sDesc or ""):find("[" .. MARK_TAG .. " ", 1, true) then
 		rRoll.sDesc = (rRoll.sDesc or "") .. " [" .. MARK_TAG .. " " .. rRoll.sCCMark .. "]";
 	end
 end
@@ -1188,6 +1197,39 @@ function isCardActionDone(sSpec, tData)
 	return tAction and callCardAction(tAction.fDone, tData, sArg) and true or false;
 end
 
+-- The action's icon, drawn like a power card row's button: sIcon or
+-- fIcon(tData, sArg) from its registration, else the card button's default
+-- (CoreRPG's button_roll). CoreRPG's row icons (button_action_attack,
+-- _damage, _heal, _save, _effect, button_roll) exist in every ruleset.
+function getCardActionIcon(sSpec, tData)
+	local tAction, sArg = resolveCardAction(sSpec);
+	if not tAction then
+		return "";
+	end
+	return callCardAction(tAction.fIcon, tData, sArg) or tAction.sIcon or "";
+end
+
+-- The card header's "who rolled" line, or "" when it says nothing the
+-- card does not: the GM on a creature that is not a player character, or
+-- a player on their own character. It shows when someone acts for another
+-- (the GM rolling for a PC, a player for a companion they do not own).
+function getCardSubtitle(t)
+	local sSub = (t and t.sSub) or "";
+	if sSub == "" then
+		return "";
+	end
+	local sActorNode = t.sActorNode or "";
+	local nodeActor = (sActorNode ~= "") and DB.findNode(sActorNode) or nil;
+	local bPC = sActorNode:match("^charsheet%.") ~= nil;
+	if (sSub == "Gamemaster") and not bPC then
+		return "";
+	end
+	if bPC and nodeActor and (DB.getOwner(nodeActor) == sSub) then
+		return "";
+	end
+	return sSub;
+end
+
 function getCardActionLabel(sSpec, tData)
 	local tAction, sArg = resolveCardAction(sSpec);
 	if not tAction then
@@ -1415,7 +1457,7 @@ function formatRoundNotice(sText)
 	return StringManager.capitalize(sTag:lower()) .. " " .. sNumber;
 end
 
--- "[TURN] Wololo" -> "Turn advanced. Is Wololo turn". With the "show effects
+-- "[TURN] Wololo" -> "It's Wololo's turn". With the "show effects
 -- on turn" option (RSHE) the engine appends the actor's effects as further
 -- indented lines, so only the first line is rewritten and the rest is kept.
 function formatTurnNotice(sText)
@@ -1428,7 +1470,7 @@ function formatTurnNotice(sText)
 	if (sTag ~= Interface.getString("combat_tag_turn")) or (sName == "") then
 		return nil;
 	end
-	return string.format(text("Turn advanced. Is %s turn"), sName) .. sRest;
+	return string.format(text("It's %s's turn"), sName) .. sRest;
 end
 
 -- The effect-applied notice, from EffectManager.onEffectAddNotify:
@@ -1439,6 +1481,26 @@ end
 -- parseEffectStatusNotice), the rest stay notices.
 -- Returns the card's pieces: name, rules logic, source (may be empty) and
 -- target. The wording is the card's business, not this one's.
+-- How an adapter reads an effect string for the effect cards:
+-- fn(sEffect, bNameOnly) returns the card's name and the line under it
+-- (nil name: the core's own split). bNameOnly for the status notices
+-- (expired, removed...), which show the name alone.
+local _fEffectDescriber = nil;
+function setEffectDescriber(fn)
+	_fEffectDescriber = fn;
+end
+
+function describeEffect(sEffect, bNameOnly)
+	if not _fEffectDescriber then
+		return nil;
+	end
+	local bOK, sName, sLogic = pcall(_fEffectDescriber, sEffect or "", bNameOnly);
+	if bOK and ((sName or "") ~= "") then
+		return sName, sLogic or "";
+	end
+	return nil;
+end
+
 function parseEffectNotice(sText)
 	local sLabel, sEffect = sText:match("^([^%[]+)%s*%['(.-)'%]");
 	if not sLabel or (StringManager.trim(sLabel) ~= Interface.getString("effect_label")) then
@@ -1460,6 +1522,15 @@ function parseEffectNotice(sText)
 		sLogic = sEffect;
 	elseif sName == "" then
 		sName = text("Unknown effect");
+	end
+	local sDescName, sDescLogic = describeEffect(sEffect, false);
+	if sDescName then
+		-- A power named by "[from X]" keeps the name slot.
+		if sPower then
+			sLogic = sDescLogic;
+		else
+			sName, sLogic = sDescName, sDescLogic;
+		end
 	end
 	return {
 		sName = sName,
@@ -1502,7 +1573,12 @@ function parseEffectStatusNotice(sText)
 	if not sLabel then
 		-- With the "shorten effects" option (EFFSHORT) a multi-clause effect
 		-- arrives unquoted, cut to its first clause plus '*': "[Bless*]".
+		-- The cut keeps the opening quote of a quoted string:
+		-- "['IFT: CUSTOM(Hunt Prey)*]".
 		sLabel, sEffect, sRest = sText:match("^([^%[]+)%[([^%]]*)%]%s*%->%s*(.+)$");
+		if sEffect then
+			sEffect = sEffect:gsub("^'", ""):gsub("'$", "");
+		end
 	end
 	if not sLabel or (StringManager.trim(sLabel) ~= Interface.getString("effect_label")) then
 		return nil;
@@ -1518,6 +1594,10 @@ function parseEffectStatusNotice(sText)
 	if not hasEffectName(sEffect) then
 		sName = StringManager.trim(sEffect);
 		sLogic = "";
+	end
+	local sDescName = describeEffect(sEffect, true);
+	if sDescName then
+		sName, sLogic = sDescName, "";
 	end
 	if sName == "" then
 		return nil;

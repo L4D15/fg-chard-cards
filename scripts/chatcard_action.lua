@@ -65,7 +65,7 @@ function setData(t)
 	setResultCursor((_tDragRoll or _nDragNumber) and "hand" or "arrow");
 	name.setValue(t.sName or "");
 	ChatCardsManager.setActorNameLink(name, t.sActorNode);
-	subtitle.setValue(t.sSub or "");
+	subtitle.setValue(ChatCardsManager.getCardSubtitle(t));
 	title.setValue(t.sTitle or "");
 	ChatCardsManager.setCardPortrait(porticon, tokenview, portraitframe, t);
 
@@ -172,7 +172,7 @@ end
 
 -- Actions run in order (stress before the panic check it feeds): a button
 -- waits, unshown, while an earlier action of the card still waits for its
--- press. Shown right-aligned, the last one rightmost.
+-- press. Shown left-aligned under the chips, like a power card's rows.
 local _tSlotSpecs = {};
 
 function renderAction()
@@ -193,15 +193,16 @@ function renderAction()
 	local tSlots = { actionbutton1, actionbutton2 };
 	_tSlotSpecs = {};
 	local nMax = 0;
-	for i = 2, 1, -1 do
-		local tAction = tShown[#tShown - (2 - i)];
+	for i = 1, 2 do
+		local tAction = tShown[i];
 		local nHeight = 0;
 		if tAction then
 			_tSlotSpecs[i] = tAction.sSpec;
+			local sIcon = ChatCardsManager.getCardActionIcon(tAction.sSpec, _tData);
 			if tAction.sState == "button" then
-				nHeight = tSlots[i].setLabel(tAction.sText);
+				nHeight = tSlots[i].setLabel(tAction.sText, false, nil, sIcon);
 			else
-				nHeight = tSlots[i].setLabel(tAction.sText, true, tAction.sColor);
+				nHeight = tSlots[i].setLabel(tAction.sText, true, tAction.sColor, sIcon);
 			end
 		else
 			tSlots[i].setLabel("");
@@ -354,8 +355,18 @@ end
 -- the card height otherwise. Re-run whenever the results re-render: their
 -- height depends on the card's width.
 function updateCardHeight()
+	-- Chips reaching under the result box: the box's contents go to its
+	-- top, and the chips' row drops below them (the results control,
+	-- which the chips hang from, takes the extra height).
+	local nPush = 0;
+	if _bChips and _bChipsUnderBox then
+		local nBoxBottom = INSET + 4 + _nBoxContent;
+		local nChipTop = _nLeftBase + _nResultsHeight + 2;
+		nPush = math.max(0, nBoxBottom + 2 - nChipTop);
+	end
+	results.setAnchoredHeight(_nResultsHeight + nPush);
 	-- ... + results, + 2 + chips, + action row, + 4 bottom pad.
-	local nLeftNeeds = _nLeftBase + _nResultsHeight + 2
+	local nLeftNeeds = _nLeftBase + _nResultsHeight + nPush + 2
 		+ (_bChips and 14 or 0) + _nActionHeight
 		+ ((_nActionHeight > 0) and ACTION_BOTTOM_PAD or 4) + INSET;
 	-- The sum above assumes the header's nominal heights; a theme with
@@ -373,8 +384,13 @@ function updateCardHeight()
 	local nCardHeight = math.max(nLeftNeeds, nBoxNeeds);
 	local nBoxHeight = nCardHeight - (2 * INSET);
 	resultbox.setAnchoredHeight(nBoxHeight);
-	-- Split the box's free space evenly above and below the contents.
-	boxpad.setAnchoredHeight(math.max(4, math.floor((nBoxHeight - _nBoxContent) / 2)));
+	-- Split the box's free space evenly above and below the contents (at
+	-- the top when the chips run under it).
+	if _bChips and _bChipsUnderBox then
+		boxpad.setAnchoredHeight(4);
+	else
+		boxpad.setAnchoredHeight(math.max(4, math.floor((nBoxHeight - _nBoxContent) / 2)));
+	end
 end
 
 -- Table-roll results ride the payload as indexed flat fields (sResult1,
@@ -400,6 +416,11 @@ end
 function renderSentence()
 	if not _tResults then
 		return;
+	end
+	-- Whether the chips reach under the box depends on the card's real
+	-- width, known from the first layout.
+	if _tData and (getSize() ~= _nChipRoomWidth) then
+		setTags(_tData.sTags or "");
 	end
 	local nWidth = getResultsWidth();
 	if nWidth == _nRenderedWidth then
@@ -581,17 +602,32 @@ end
 -- last slot is dropped. Returns whether any tag was shown.
 local _tChipControls = nil;
 
+-- The chips share the left column with the body lines. A row long enough
+-- to reach under the result box is kept whole; updateCardHeight then keeps
+-- it clear of the box's contents (_bChipsUnderBox). The card's width is
+-- known once it is laid out; renderSentence measures again then.
+local CHIP_GAP = 6;
+-- 17px left inset; the box is 110 wide, 5 from the card's edge, with an
+-- 8px gap before it.
+local CHIP_ROW_RESERVED = 17 + 110 + 5 + 8;
+_nChipRoomWidth = nil;
+_bChipsUnderBox = false;
+
 function setTags(sTags)
 	_tChipControls = _tChipControls or { chip1, chip2, chip3, chip4, chip5, chip6 };
 	local tTags = ChatCardsManager.decodeTags(sTags);
+	local nCardWidth = getSize();
+	_nChipRoomWidth = nCardWidth;
+	local nX = 0;
 	for i, cChip in ipairs(_tChipControls) do
 		local tTag = tTags[i];
 		if tTag then
-			cChip.setText(tTag.sText, tTag.sStyle);
+			nX = nX + (cChip.setText(tTag.sText, tTag.sStyle) or 0) + ((i > 1) and CHIP_GAP or 0);
 		else
 			cChip.setText("", nil);
 		end
 	end
+	_bChipsUnderBox = ((nCardWidth or 0) > CHIP_ROW_RESERVED) and (nX > (nCardWidth - CHIP_ROW_RESERVED));
 	return #tTags > 0;
 end
 

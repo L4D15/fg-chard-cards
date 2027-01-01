@@ -7,13 +7,13 @@ are swapped through a fixed table. Writes graphics/themes/dark/: the
 recoloured PNGs and theme.xml with every themed name suffixed "__dark".
 
 Run from the repo root:  python3 Design/gen_dark_theme.py
+(--xml-only: rewrite theme.xml alone, keeping the PNGs; needs no PIL)
 """
 
 import colorsys
 import re
+import sys
 from pathlib import Path
-
-from PIL import Image
 
 REPO = Path(__file__).resolve().parent.parent
 SRC_XML = REPO / "graphics/themes/parchment/theme.xml"
@@ -36,13 +36,13 @@ RECOLOR = [
 # "dark" theme in scripts/manager_chatcards_theme.lua where they overlap.
 FONT_COLORS = {
     "#3B2A12": "#EBDDBC",  # cc_name
-    "#79756C": "#A39E92",  # cc_headertitle, cc_foldtoggle
-    "#8A7340": "#C9A95C",  # cc_subtitle, cc_outcome
+    "#574F42": "#A39E92",  # cc_headertitle, cc_foldtoggle
+    "#6E5A2A": "#C9A95C",  # cc_subtitle, cc_outcome
     "#1A1A1A": "#E6E1D6",  # body text, story, banners
     "#222222": "#F2EDE2",  # cc_total
-    "#2E7D32": "#6CC070",  # cc_success
-    "#B22E2E": "#E86A6A",  # cc_failure
-    "#9E768D": "#C49BB3",  # cc_effectlogic
+    "#23692A": "#6CC070",  # cc_success
+    "#A32626": "#EE7A7A",  # cc_failure
+    "#4E3449": "#C49BB3",  # cc_effectlogic
     "#5F5B52": "#A8A397",  # cc_notice (sits on FG's chat box, not a card)
 }
 
@@ -57,6 +57,8 @@ def darken(r, g, b):
 
 
 def recolor(src: Path, dst: Path):
+    from PIL import Image
+
     im = Image.open(src).convert("RGBA")
     px = im.load()
     for y in range(im.height):
@@ -74,10 +76,12 @@ def recolor(src: Path, dst: Path):
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     moved = {}
+    xml_only = "--xml-only" in sys.argv
     for rel in RECOLOR:
         src = REPO / rel
         dst = OUT_DIR / src.name
-        recolor(src, dst)
+        if not xml_only:
+            recolor(src, dst)
         moved[rel] = dst.relative_to(REPO).as_posix()
 
     # The XML files are byte-for-byte iso-8859-1 declared but carry UTF-8

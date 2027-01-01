@@ -42,7 +42,7 @@ function setData(t)
 
 	name.setValue(t.sName or "");
 	ChatCardsManager.setActorNameLink(name, t.sActorNode);
-	subtitle.setValue(t.sSub or "");
+	subtitle.setValue(ChatCardsManager.getCardSubtitle(t));
 	title.setValue(t.sPower or "");
 	-- The power's name opens its record where the node resolves (the
 	-- caster's client, the GM, loaded library records). The record class
@@ -104,7 +104,8 @@ function updateDescription()
 		desctoggle.setValue("");
 		return;
 	end
-	desctoggle.setValue(_bExpanded and "Hide description" or "Show description");
+	-- A chevron marks the line as a fold toggle, not text.
+	desctoggle.setValue(_bExpanded and "\226\136\146 Hide description" or "+ Show description");
 	renderDescription();
 end
 
@@ -288,6 +289,10 @@ function renderActionRows()
 			name = nextName(), font = sFontBold,
 			text = tRow.sLabel, position = "topleft", x = 0, y = yMid,
 		});
+		tRow.wLabel = wLabel;
+		if wLabel and (nRow == _nHoverRow) then
+			wLabel.setColor(ChatCardsTheme.color("link_hover"));
+		end
 		if wLabel then
 			local nLabelW = fitTextWidget(wLabel, tRow.sLabel, nTextRoom);
 			wLabel.setPosition("topleft", nX + math.floor(nLabelW / 2), yMid);
@@ -345,19 +350,14 @@ end
 
 -- ===== Row actions and results =====
 
--- Which row's button a control-local point lands on, or nil (the text and
--- result parts of a row are not clickable).
+-- Which row a control-local point lands on, or nil: the whole row is the
+-- button (icon, label, text and results), as the card buttons are.
 function getActionIndexAt(x, y)
-	if (x < 0) or (x > BUTTON_SIZE) then
+	if (x < 0) or (x > getRowsWidth()) then
 		return nil;
 	end
 	local nIndex = math.floor(y / ROW_H) + 1;
 	if (nIndex < 1) or (nIndex > #_tRows) then
-		return nil;
-	end
-	local nPad = (ROW_H - BUTTON_SIZE) / 2;
-	local yIn = y - ((nIndex - 1) * ROW_H);
-	if (yIn < nPad) or (yIn > (ROW_H - nPad)) then
 		return nil;
 	end
 	return nIndex;
@@ -409,9 +409,33 @@ function onActionDrag(nButton, x, y, draginfo)
 	return true;
 end
 
+-- The row under the pointer: hand cursor, its label in the hover colour
+-- (the card buttons' feedback), its tooltip on the bar.
+local _nHoverRow = nil;
+
+function setHoverRow(nIndex)
+	if nIndex == _nHoverRow then
+		return;
+	end
+	local tOld = _nHoverRow and _tRows[_nHoverRow];
+	if tOld and tOld.wLabel then
+		tOld.wLabel.setColor(ChatCardsTheme.color("body"));
+	end
+	_nHoverRow = nIndex;
+	local tNew = nIndex and _tRows[nIndex];
+	if tNew and tNew.wLabel then
+		tNew.wLabel.setColor(ChatCardsTheme.color("link_hover"));
+	end
+	actionbar.setHoverCursor(nIndex and "hand" or "arrow");
+	actionbar.setTooltipText(tNew and tNew.sTooltip or "");
+end
+
 function onActionHover(x, y)
-	local nIndex = getActionIndexAt(x, y);
-	actionbar.setTooltipText(nIndex and _tRows[nIndex].sTooltip or "");
+	setHoverRow(getActionIndexAt(x, y));
+end
+
+function onActionHoverEnd()
+	setHoverRow(nil);
 end
 
 -- A result entry from the manager (an OOB sent by whichever client resolved
@@ -447,6 +471,9 @@ function renderSentence()
 	end
 	_nRenderedWidth = nWidth;
 	renderDescription();
+	-- The rows were first laid out before the card knew its width: fit
+	-- their texts to the real one.
+	renderActionRows();
 end
 
 function getSentenceWidth()

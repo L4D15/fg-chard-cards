@@ -508,6 +508,36 @@ dedicated badge; anything else falls back to a "?" icon. Speech cards read
 the message's own chat asset and fall back to a name lookup with
 `ChatIdentityManager.getAssetByName`.
 
+### 2027-01-01 — UX pass: contrast, one action style, header order
+From a design review of every PF2 card (screenshots in FG, contrast measured
+on the rendered pixels):
+- **Contrast.** Every text colour on a card meets WCAG AA (4.5:1) on its own
+  card art. Parchment changed: roll title `#574F42`, subtitle and neutral
+  outcome `#6E5A2A`, success `#23692A`, failure `#A32626`, effect rules text
+  `#4E3449` (was 1.9:1), fold toggle `#574F42`; the `positive`/`negative`
+  tokens match success/failure, and the die shapes darkened to `#7E7766` so
+  their white numbers read. Dark's failure red went to `#EE7A7A`; Terminal
+  already passed. The effect rules text and the fold toggle lost their
+  thin italic. Dark is regenerated from parchment
+  (`Design/gen_dark_theme.py --xml-only` rewrites only its XML).
+- **One action style.** Card actions (Roll Damage, Apply Dying, Roll
+  Reflex Save...) are drawn like a power card's action rows: icon, bold
+  label, no frame, label tinted on hover, left-aligned under the chips.
+  Done, they keep the icon with the outcome and a check. Power rows are
+  clickable across the whole row, with the same hover. The framed
+  `cc_card_button` art is no longer drawn.
+- **Header order.** Name, then what was rolled, then who rolled; the last
+  is left empty when redundant (the GM on an NPC, a player on their own
+  PC). Its slot stays so the body keeps clear of the portrait.
+- **Card backgrounds.** Parchment = something rolled or used (roll and
+  power cards); grey = a consequence, prompt or system line (applied
+  damage, the PF2 save prompt, turns); lilac = an effect's lifecycle.
+- **Chips under the result box.** A chip row long enough to reach under
+  the box stays whole; the box's contents move to its top and the row
+  drops below them.
+- **Hero Point reroll** stays in the card's right-click menu only; a
+  corner icon hinting at it was tried and dropped.
+
 ## Open questions
 
 - Where to capture the itemized modifier breakdown ("Base +14, Bless +1") —

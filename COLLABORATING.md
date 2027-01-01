@@ -96,6 +96,14 @@ commits, commit messages prefixed with the branch name).
   text, tooltip and roll; `PowerActionManagerCore` by default) and
   `setPowerDescriptionBuilder` (the folded description from the system's
   own fields), `setPowerNameFormatter` (how a stored power name shows).
+  The roll and power cards' header reads actor name, then what was rolled
+  or used (the title), then who rolled (`sSub`), which
+  `ChatCardsManager.getCardSubtitle` leaves empty when it adds nothing:
+  the GM on a non-PC, a player on their own PC.
+  `ChatCardsManager.setEffectDescriber(fn)`: `fn(sEffect, bNameOnly)`
+  returns the effect card's name and the line under it (the effect in the
+  system's words), or nil for the core's own split; `bNameOnly` for the
+  status notices (expired, ended...).
   `sendPowerCard`'s `sUser` names the player when the host sends a card
   for them. Action cards take `sResult1` in host updates (a "Result:" line).
   `ChatCardsManager.registerCardMenuItem` adds an entry to the action
@@ -116,22 +124,25 @@ commits, commit messages prefixed with the branch name).
 - **`scripts/chatcard_applied.lua`** (`chatcard_applied`) — damage or
   healing applied to an actor, for adapters that parse the apply message
   themselves: a rich sentence (target linked, amount bold), note lines
-  under it and up to four chips, plus an optional action button on a row
-  of its own, flush right — a card action the adapter registered
-  (`ChatCardsManager.registerCardAction`, `{ sLabel, fAvailable, fRun,
-  sDoneLabel, fDone }`; `fAvailable` and `fDone` run on every client, so
-  they decide who sees it). Once pressed, or where `fDone` says it was
-  already taken, the button gives way to `sDoneLabel` as a plain italic
-  note. Built locally from `{ sTarget, sVerb, sAmount, sOf, sNotes, sTags,
-  sAction }` by the adapter's message formatter. The button is the
-  `cc_card_button` template over the themed `cc_card_button` frame
-  (`Design/gen_card_button.py` for parchment; the dark and terminal
-  generators derive theirs), deliberately unlike the tag pills.
+  under it and up to four chips, then up to three rows of card actions,
+  left-aligned under the chips — card actions the adapter registered
+  (`ChatCardsManager.registerCardAction`, `{ sLabel | fLabel, sIcon |
+  fIcon, fAvailable, fRun, sDoneLabel, fDone }`; `fAvailable` and `fDone`
+  run on every client, so they decide who sees it). Each action is drawn
+  like a power card's action row (the `cc_card_button` template): its
+  icon (`sIcon`, one of CoreRPG's row icons — `button_action_attack`,
+  `_damage`, `_heal`, `_save`, `_effect`, `button_roll`, the default), then
+  its label in bold; the label tints on hover. Once pressed, or where
+  `fDone` says it was already taken, it keeps the icon and shows the
+  outcome (`sDoneLabel`, or what `fRun` returned) in the muted secondary
+  colour, or the style's colour, with a check mark unless the style is
+  "negative". Built locally from `{ sTarget, sVerb, sAmount, sOf, sNotes,
+  sTags, sAction }` by the adapter's message formatter.
   Roll cards (`chatcard_action`) take actions too: the adapter's roll
   card builder sets `tExtra.tActions` (specs in play order, `"id"` or
   `"id:arg"`), `sendRollCard` sends them as `sActions` and mints an
-  `sCardId`, and up to two buttons sit under the chips, flush right
-  against the result box, the last one rightmost. A button waits, unshown,
+  `sCardId`, and up to two actions sit under the chips, left-aligned, in
+  play order. A button waits, unshown,
   while an earlier action still waits for its press. `fRun` may return
   the outcome at once (`sDone, sStyle`); otherwise the pressing client
   shows `sPendingLabel` until `ChatCardsManager.sendCardActionDone(sCardId,

@@ -28,16 +28,16 @@ local _tThemes = {
 		sSuffix = "",
 		tColors = {
 			name = "FF3B2A12",         -- = cc_name
-			headertitle = "FF79756C",  -- = cc_headertitle / cc_foldtoggle
+			headertitle = "FF574F42",  -- = cc_headertitle / cc_foldtoggle
 			body = "FF1A1A1A",         -- = cc_body / cc_bodybold
-			link_hover = "FF8A7340",   -- the gold of cc_subtitle
+			link_hover = "FF6E5A2A",   -- the gold of cc_subtitle
 			fold_hover = "FF3B2A12",
-			positive = "FF55A000",
-			negative = "FFB22E2E",
+			positive = "FF23692A",
+			negative = "FFA32626",
 			-- The die art is white so it can be tinted here: a ~90% shade of
 			-- the neutral pill, so the shapes read against the card.
-			die = "FFC2BDAA",
-			die_dropped = "80C2BDAA",
+			die = "FF7E7766",
+			die_dropped = "807E7766",
 			die_label_dropped = "80FFFFFF",
 			-- Pill labels: the neutral pill is light, the other two dark.
 			chip_neutral = "FF1A1A1A",
@@ -54,7 +54,7 @@ local _tThemes = {
 			link_hover = "FFD4B46A",
 			fold_hover = "FFEBDDBC",
 			positive = "FF7CC832",
-			negative = "FFE05A5A",
+			negative = "FFEE7A7A",
 			die = "FF57524A",
 			die_dropped = "8057524A",
 			die_label_dropped = "80FFFFFF",
@@ -99,7 +99,7 @@ local _tThemeOrder = { "parchment", "dark", "terminal" };
 local _tClassSkins = {
 	chatcard_system = { sFrame = "cc_system_card", tFonts = { text = "cc_bannertext" } },
 	chatcard_round = { sFrame = "cc_system_card", tFonts = { text = "cc_bannertext" } },
-	chatcard_effect = { sFrame = "cc_effect_card", tFonts = { logic = "cc_effectlogic" } },
+	chatcard_effect = { sFrame = "cc_effect_card" },
 	chatcard_resource_system = { sFrame = "cc_system_card" },
 	chatcard_applied = { sFrame = "cc_system_card" },
 	chatcard_notice = { tFonts = { text = "cc_notice" } },

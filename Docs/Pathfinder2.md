@@ -6,20 +6,20 @@ Living document for what ChatCards supports on the Pathfinder 2E ruleset
 `ChatCardsManager.isRuleset("PFRPG2")`. Written against PFRPG2 release 21c
 (2026-10-06).
 
-**Status: phase 3 of 4 in progress.** Phase 1 (roll, damage, applied and
-notice cards) and phase 2 (spell and activity cards with action rows,
-activity result texts) are done and verified in FG. Phase 3 adds card
-buttons: Roll Damage on Strikes, Apply Dying, Roll Recovery Check, Apply
-All Actions on power cards and the Hero Point reroll in the card's radial
-menu are done; the players-roll-their-saves prompt is still to come. Phase 4 is polish. Card
-buttons only offer an action to whoever may take it; nothing is applied
-on its own, even where the rules say it happens automatically.
+**Status: phases 1 to 3 of 4 done.** Phase 1 (roll, damage, applied and
+notice cards), phase 2 (spell and activity cards with action rows,
+activity result texts) and phase 3 (card buttons: Roll Damage on Strikes,
+Apply Dying, Roll Recovery Check, Apply All Actions, the players-roll-
+their-saves prompt, and the Hero Point reroll in the card's radial menu)
+are done and verified in FG. Phase 4 is polish. Card buttons only offer an
+action to whoever may take it; nothing is applied on its own, even where
+the rules say it happens automatically.
 
 ## What gets a card
 
 | In game | Card | Notes |
 | --- | --- | --- |
-| Strike / spell attack / combat maneuver | Roll card | Title "Melee Strike", "Ranged Strike", "Spell Attack" or "Combat Maneuver". "Target: Goblin (AC 18)": the AC (and "vs 18") only on the GM's copy unless the target is on the players' side; the outcome reaches players only as SHRR allows, the GM's copy always has it (private card update). Modifier line: weapon bonus, Effects, MAP, range or volley penalty. Outcome Critical Hit / Hit / Miss / Critical Miss (only against a target, as in the ruleset). Pills: Nat 20 / Nat 1, Off-guard, Cover (lesser/greater), Concealed, Hidden, Blinded, Dazzled, Agile, Keen, Volley, the flat check DC a hit needs, and the weapon traits that change the roll or the hit (Agile, Backstabber, Deadly, Fatal, Forceful, Sweep, Volley…; the rest stay on the sheet). Strike 2/3 from the sheet show the MAP the stored total already includes (-5/-10, -4/-8 agile) |
+| Strike / spell attack / combat maneuver | Roll card | Title "Melee Strike", "Ranged Strike", "Spell Attack" or "Combat Maneuver". "Target: Goblin (AC 18)": the AC (and "vs 18") only on the GM's copy unless the target is on the players' side; the outcome reaches players only as SHRR allows, the GM's copy always has it (private card update). Modifier line: weapon bonus, Effects, MAP, range or volley penalty, and each entry of the modifier box by its own name ("Longbow +7 · Flanking +2"). Outcome Critical Hit / Hit / Miss / Critical Miss (only against a target, as in the ruleset). Pills: Nat 20 / Nat 1, Off-guard, Cover (lesser/greater), Concealed, Hidden, Blinded, Dazzled, Agile, Keen, Volley, the flat check DC a hit needs, and the weapon traits that change the roll or the hit (Agile, Backstabber, Deadly, Fatal, Forceful, Sweep, Volley…; the rest stay on the sheet). Strike 2/3 from the sheet show the MAP the stored total already includes (-5/-10, -4/-8 agile) |
 | Miss-chance flat check (concealed DC 5, hidden DC 11) | Roll card | Title "Flat Check", "DC: 5 (Concealed)", the weapon, outcome Hit / Critical Hit / Miss |
 | Skill and Perception checks | Roll card | Title "Athletics Check". "DC: 18" and the degree of success when the roll had a DC (the GM's action DC or the party sheet's). Pills: Nat 20/1, proficiency rank, Assurance, Assist, degree changes from SKILLRESULT effects |
 | Initiative | Roll card | Title "Initiative", the skill it was rolled with on the modifier line, proficiency pill |
@@ -27,15 +27,16 @@ on its own, even where the rules say it happens automatically.
 | Saving throw | Roll card | Title "Reflex Save", "DC: 22 vs Mage" for a save against a caster, degree. Pills: Nat 20/1, Basic, proficiency, the effect's traits. The host has the last word (Evasion, Improved Evasion, SAVERESULT effects, what the degree means for a basic save): it rewrites the card's outcome and adds Evasion / Half Damage / No Damage / Double Damage pills |
 | Skill actions vs DC (Demoralize, Trip, Recall Knowledge…) | Roll card | Title from the action, "Target: Goblin" (or "Intimidation vs. Will"), modifier line, proficiency, MAP and trait pills. The degree arrives from the host, which works out the DC from the target's defense; the host's update also writes "Target: Goblin (Will DC 13)", the DC on the GM's copy only for NPC targets |
 | Flat checks (persistent damage, NPC automation) | Roll card | "DC: 15", "Persistent damage: 1d6 fire", degree, Ends pill when the effect ends |
-| Recovery check (dying PC) | Roll card | "DC: 12", degree. Pills: Dying 2->1, Stable, Wounded 0->1, Dead! |
+| Recovery check (dying PC) | Roll card | "DC: 12", degree. Pills: Dying 2 → 1, Stable, Wounded 0 → 1, Dead! |
 | Damage roll | Damage card | Title "Damage" or "Critical Damage", weapon/spell and formula, per-type totals on the modifier line ("Slashing 9 · Slashing (critical) 6"). Pills: Critical, Deadly d8, Fatal d10, Half, Not Critical, Persistent 1d6 fire. Result drags onto a token to apply it, like native chat |
 | Healing / temporary HP / shield repair | Heal card | Same shape; the pill names what is restored |
 | Damage / healing applied | Applied card | "**Goblin** takes **12 damage**." / "recovers **8 HP**" / "gains **5 temporary HP**". Chips: the health status (Dying, Heavy…) first, then Shield Destroyed/Broken, Immune, Resisted, Weakness, No Damage / Half / Double (from a basic save), Shield Block, Shield absorbed, Temp HP absorbed, Not wounded. Notes: shield HP, excess damage, effect bonuses, Fast healing / Regeneration. The players' short copy reads "takes damage" |
-| Turn | System card | "Turn advanced. Is Valeros turn (Speed 25 ft.)" plus the effect lines with the RSHE option |
+| Turn | System card | "It's Valeros's turn (Speed 25 ft.)" and, with the RSHE option, "Effects: Hunt Prey, Precision (Hunter's Edge)": each effect by the character-sheet ability it comes from, else its plain-words name (the code stays in the combat tracker) |
 | Hero Points | System card | "Valeros gains a Hero Point." (party sheet), "… now has no Hero Points.", "Valeros spends a Hero Point." (double-click on the sheet) |
-| Effect ends / Frightened counts down / weaker persistent damage refused | Effect card | "The effect **Frightened: 2** on **Valeros** was reduced to Frightened: 1." / "… ended." / "… was not applied: a higher value exists." |
+| Effect applied | Effect card in plain words; the effect code stays in the combat tracker | "**Valeros** gains the effect **Frightened 2.**" with what it means under it ("-2 status penalty to all checks and DCs; drops by 1 at the end of each turn."). Conditions (Player Core wording, with their value), bonus tags (ATK, AC, SAVE, FORT/REF/WILL, SKILL with its skill, INIT, DMG, HEAL, ability checks, with bonus type), RESIST / WEAK / IMMUNE, cover, concealment, persistent damage, fast healing, regeneration. "Bless; ATK: 1 status" → **Bless**, "+1 status bonus to attack rolls."; several conditions get a line each. An effect with any clause it doesn't know (custom tags, IF/IFT conditions) shows only its name, or its whole text when it has none |
+| Effect ends / expires / Frightened counts down / weaker persistent damage refused | Effect card | "The effect **Frightened 2** on **Valeros** was reduced to Frightened 1." / "… ended." / "… expired." / "… was not applied: a higher value exists." Named the same way as when applied, without the meaning |
 | Spell cast (the sheet's Cast button, or the spell name's use button) | Power card | Title from the spell, with the cost when it spent Focus Points ("Elemental Toss (1 Focus Point)"). Folded description: Range / Area / Targets / Defense / Duration line, the effect text, Heightened. One row per rollable piece, rolled through `SpellManager.onSpellAction` like the sheet: Attack ("Ranged Spell +7", the real bonus), Save ("Ref DC 17 (B)"), Damage, Heal, Effect, Check. Row results: attack total tinted by hit/miss, each target's save total (green = saved, "Crit" on criticals, hidden from players as SHRR hides the save result), damage/heal total, ✓ for an applied effect, "DC 17" for an untargeted save. NPC casts are GM-only |
-| Activity use (the activity's use button: "Activity used = …") | Power card | Same card as a spell, sent by the host for the acting player (header names the player). Folded description: action cost and traits, Trigger, Requirements, the text, the four degrees. Rows as for spells; an action that applies on one degree says so ("Heal 4d8 (Critical Success)", "Prone (Failure or worse)"). Check rows read "Medicine DC 15" and get the check's total |
+| Activity use (the activity's use button: "Activity used = …") | Power card | Same card as a spell, sent by the host for the acting player (header names the player). Folded description: action cost and traits, Trigger, Requirements, the text, the four degrees. Rows as for spells; an action that applies on one degree says so ("Heal 4d8 (Critical Success)", "Prone (Failure or worse)"). Check rows read "Medicine DC 15" and get the check's total, in its degree's colour ("40 Crit ✓"; a check against a DC the host works out is written by the host). Effect rows say what the effect does, like the effect cards ("Bless (1 min): +1 status bonus to attack rolls") |
 | Activity result text (`chatresult_*`, actions set to show it) | On the roll card | A "Result:" line with the activity's text for the degree (a critical falling back to its plain degree), added by the host with the degree; the chat message is dropped |
 | Spell save with no target | Roll card | Title "Reflex Save", the spell, "17 / DC" in the result box, Basic / DC Effects / trait pills. Replaces PF2's `[SAVE VS]` line, which the d20 SAVE tag dropped |
 | Everything else | Core cards | Generic rolls, effects applied/expired, table rolls, speech, story, system notices |
@@ -48,8 +49,9 @@ owner of the character concerned); nothing is applied until it is pressed.
 | Button | Card | Shown | Pressing it |
 | --- | --- | --- | --- |
 | Roll Damage / Roll Critical Damage | Strike card from a PC weapon | To the attacker's owner and the GM, on a Hit or Critical Hit, and also when the outcome is hidden from that client (SHRR), so the button does not give the result away | Rolls the weapon's damage the way its sheet button does. The card's outcome sets or clears the ruleset's crit state first, so the order the buttons are pressed in doesn't matter. The button becomes "Damage N" / "Critical damage N" on every copy of the card |
-| Apply Dying N | Applied damage card of a PC at 0 HP | To the PC's owner and the GM, while `hp.dying` is 0 | Sets `hp.dying` to 1 (2 when the damage was critical) plus the PC's Wounded value, and adds Unconscious. The ruleset leaves this to the table |
+| Apply Dying N | Applied damage card of a PC at 0 HP, whose first note says why: "Down to 0 HP and unconscious: Dying 1" (with "(critical hit)" and "+ Wounded 1 = Dying 2" where they apply) | To the PC's owner and the GM, while `hp.dying` is 0 | Sets `hp.dying` to 1 (2 when the damage was critical) plus the PC's Wounded value, and adds Unconscious. The ruleset leaves this to the table |
 | Apply (power card row: "By each target's result") | Spell or activity card, when the record has the sheet's Apply All Actions option | To whoever gets the card's rows | The ruleset's Apply All Actions (`SpellManager.onSpellAction` with `applyallactions` for an activity, `alleffects` on a spell's cast action): each target gets the Effect / Heal / Damage rows meant for the degree it rolled on the last check or save of that power |
+| Roll Fortitude / Reflex / Will Save | A prompt card ("Arabus must roll a Reflex save against Electric Arc.", Basic pill) that replaces the notice of the `PCROLL` effect, when the "players roll their own saves" option (PCRL) is on and the GM triggers a save | To the target's owner and the GM, while the effect has no result yet | The ruleset's own save roll (`ActionSave.performRoll`), which picks up the PCROLL effect; the host resolves it against the DC only it knows. "Save rolled" once the effect carries its `[RES:...]` |
 | Roll Recovery Check | A card under the turn card when the active PC is dying ("Dalia is Dying 1. Recovery check: flat DC 11") | To the PC's owner and the GM | The ruleset's recovery check (`ActionRecovery.performRoll`), which updates Dying/Wounded itself |
 
 **Hero Point reroll** lives in the card's right-click menu ("Reroll with a
@@ -69,6 +71,9 @@ the roll (`sCCWeapon`), and the Strike builder puts
 `pf2_strikedamage:<path>` in the card's actions. `ActionDamage.getRoll`
 (wrap) stamps a damage roll started from a card with that card's id, and
 the damage handler reports the total back (`sendCardActionDone`). The
+PCRL prompt is sent by the host (every client drops the effect notice):
+the power's name comes from `EffectManagerPFRPG2.setPCRollData` (wrap),
+since the ruleset keeps it in a local table by the effect's id. The
 Dying and recovery buttons sit on locally formatted cards (from chat
 messages), so a press shows as done on the pressing client; elsewhere,
 Dying reads as applied from `hp.dying` itself.
@@ -93,6 +98,7 @@ roll's own text never shows twice.
 | `ActionVsDC.notifyApplyVsDC` / `applyVsDC` (wraps) | Same as saves: the marker rides the `sDesc` argument; the degree closes the host's result line, unbracketed |
 | Result handlers `damage` / `heal` (re-registered around `ActionDamage.onDamage` / `ActionHeal.onHeal`) | Card before resolution (the roll precedes its applied card), once per roll: the ruleset resolves a multi-target roll once per target and prints it for the first |
 | Message formatters | Applied damage/healing, PF2's turn line, Hero Points, PF2's effect notices |
+| `ChatCardsManager.setEffectDescriber` | The effect cards' name and meaning line (`describeEffect`), for the core's applied and expired notices and PF2's own |
 | Result handler `cast` (replaces `ActionSpell.onSpellCast`) | The cast announcement becomes `ChatCardsCore.sendPowerCard` for the action's spell (`DB.getChild(nodeAction, "...")`), once per cast; a cast from a card row (marked roll) sends nothing |
 | `ChatManager.Message` (wrap) | The spell-name use button prints the name (plus `[n FOCUS POINT]`) through it; when the text names one of the actor's spells, the power card replaces it. Not enough Focus Points keeps the native warning |
 | Result handler `spellsave` (around `ActionSpell.onSpellSave`) | Targeted: the original (the target's save prompt). Untargeted: the DC card, and "DC n" into a card row |

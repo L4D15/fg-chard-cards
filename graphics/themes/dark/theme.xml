@@ -117,7 +117,7 @@
 	</font>
 	<font name="cc_failure__dark">
 		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
-		<color value="#E86A6A" />
+		<color value="#EE7A7A" />
 	</font>
 	<font name="cc_outcome__dark">
 		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
@@ -142,7 +142,7 @@
 	     card's sentence: a muted mauve of its own, matching the effect card's
 	     art rather than the gold detail lines. -->
 	<font name="cc_effectlogic__dark">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
+		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="13" />
 		<color value="#C49BB3" />
 	</font>
 	<!-- The power card's "Show/Hide description" fold toggle: italic like the
@@ -150,7 +150,7 @@
 	     the "Actions" header. The toggle's script tints it on hover, and
 	     restores the theme's headertitle colour. -->
 	<font name="cc_foldtoggle__dark">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
+		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="13" />
 		<color value="#A39E92" />
 	</font>
 	<!-- Engine/system notices: muted italic, so announcements, errors and

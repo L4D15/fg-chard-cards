@@ -159,7 +159,7 @@ local _tSpanish = {
 	["was deactivated"] = "se ha desactivado",
 	["already exists"] = "ya existe",
 	["Unknown effect"] = "Efecto desconocido",
-	["Turn advanced. Is %s turn"] = "Avanza el turno. Le toca a %s",
+	["It's %s's turn"] = "Le toca a %s",
 
 	-- The wound type picker.
 	["Wound Type"] = "Tipo de herida",
@@ -227,11 +227,13 @@ function onInit()
 	ChatCardsManager.setDiceDropHandler(applyDiceDrop);
 	ChatCardsManager.registerCardClass(CARD_STRESS, "chatcard_applied");
 	ChatCardsManager.registerCardAction(ACTION_STRESS, {
+		sIcon = "button_action_effect",
 		fLabel = getStressLabel,
 		fAvailable = isOwnerAction,
 		fRun = applyStress,
 	});
 	ChatCardsManager.registerCardAction(ACTION_PANIC, {
+		sIcon = "button_roll",
 		sLabel = L("Roll Panic Check"),
 		sPendingLabel = L("Rolling Panic Check..."),
 		fAvailable = isOwnerAction,
@@ -239,6 +241,7 @@ function onInit()
 	});
 	ChatCardsManager.registerCardClass(CARD_WOUND, "chatcard_applied");
 	ChatCardsManager.registerCardAction(ACTION_WOUND, {
+		sIcon = "button_roll",
 		fLabel = getWoundLabel,
 		sPendingLabel = L("Rolling on the wound table..."),
 		fAvailable = isWoundAvailable,
@@ -247,17 +250,20 @@ function onInit()
 	OOBManager.registerOOBMsgHandler(OOB_MSGTYPE_WOUND, handleWoundOOB);
 	ChatCardsManager.registerCardClass(CARD_DEATH_SAVE, "chatcard_applied");
 	ChatCardsManager.registerCardAction(ACTION_DEATH_SAVE, {
+		sIcon = "button_action_save",
 		sLabel = L("Roll Death Save"),
 		sPendingLabel = L("Rolling death save..."),
 		fAvailable = isDeathSaveAvailable,
 		fRun = rollDeathSave,
 	});
 	ChatCardsManager.registerCardAction(ACTION_REVEAL_DEATH_OWNER, {
+		sIcon = "button_toggle_visible",
 		sLabel = L("Reveal to Owner"),
 		fAvailable = isRevealDeathOwnerAvailable,
 		fRun = revealDeathSaveOwner,
 	});
 	ChatCardsManager.registerCardAction(ACTION_REVEAL_DEATH_ALL, {
+		sIcon = "button_toggle_visible",
 		sLabel = L("Reveal to All"),
 		fAvailable = isRevealDeathAllAvailable,
 		fRun = revealDeathSaveAll,
@@ -266,6 +272,7 @@ function onInit()
 	ActionsManager.registerResultHandler(DEATH_SAVE_ROLL_TYPE, onDeathSaveRoll);
 	ChatCardsCore.registerDedicatedRollTypes({ DEATH_SAVE_ROLL_TYPE });
 	ChatCardsManager.registerCardAction(ACTION_RECORD_WOUND, {
+		sIcon = "button_action_effect",
 		sLabel = L("Record Wound"),
 		sDoneLabel = L("Recorded in conditions"),
 		fAvailable = isRecordWoundAvailable,
@@ -281,6 +288,7 @@ function onInit()
 		installApplyHooks();
 	end
 	ChatCardsManager.registerCardAction(ACTION_BROKEN_ARMOR, {
+		sIcon = "button_action_effect",
 		sLabel = L("Apply Broken Armor"),
 		fAvailable = isBrokenArmorAvailable,
 		fRun = applyBrokenArmor,

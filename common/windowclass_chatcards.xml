@@ -45,18 +45,10 @@
 					<right offset="-17" />
 				</anchored>
 			</cc_rich_sentence>
-			<stringcontrol name="logic">
-				<anchored>
-					<top parent="sentence" anchor="bottom" offset="1" />
-					<left offset="17" />
-					<right offset="-17" />
-				</anchored>
-				<font>cc_effectlogic</font>
-				<multilinespacing>17</multilinespacing>
-				<readonly />
-			</stringcontrol>
+			<!-- The effect's rules text renders into the sentence control, on
+			     lines of its own (chatcard_effect.lua getCardSegments). -->
 			<genericcontrol name="sizer">
-				<anchored to="logic" position="belowleft" height="8" width="1" />
+				<anchored to="sentence" position="belowleft" height="8" width="1" />
 			</genericcontrol>
 		</sheetdata>
 	</windowclass>
@@ -172,53 +164,34 @@
 					<left parent="chip3" anchor="right" offset="6" />
 				</anchored>
 			</cc_chip>
-			<!-- Action rows (the card's actions, an adapter's helpers): row 1
-			     shares the chips' row, rows 2 and 3 sit under it. Each row holds
-			     up to two parts stacked leftwards from the right edge
-			     (relation="relative": the first declared is rightmost), e.g. a
-			     note and its button. rowendN spans row N's height (gap
-			     included), 0 when the row is empty; chatcard_applied.lua sizes
-			     them. -->
-			<genericcontrol name="actionanchor1">
-				<anchored width="0" height="0">
-					<top parent="sentence" anchor="bottom" offset="4" />
-					<right offset="-17" />
-				</anchored>
-			</genericcontrol>
-			<cc_card_button name="actionbutton1_2">
-				<anchored height="0" width="0">
-					<top parent="actionanchor1" anchor="top" offset="0" />
-					<right parent="actionanchor1" anchor="left" relation="relative" offset="0" />
-				</anchored>
-			</cc_card_button>
-			<cc_card_button name="actionbutton1_1">
-				<anchored height="0" width="0">
-					<top parent="actionanchor1" anchor="top" offset="0" />
-					<right parent="actionanchor1" anchor="left" relation="relative" offset="-8" />
-				</anchored>
-			</cc_card_button>
+			<!-- Action rows (the card's actions, an adapter's helpers), under
+			     the chips: each holds up to two parts laid out left to right
+			     from the card's inset (relation="relative"), e.g. a note and
+			     its button, drawn like a power card's action rows. rowend
+			     spans the chips' row, rowend2-4 action rows 1-3 (gap
+			     included), 0 when empty; chatcard_applied.lua sizes them. -->
 			<genericcontrol name="rowend">
 				<anchored width="1" height="0">
 					<top parent="sentence" anchor="bottom" offset="0" />
 					<left offset="17" />
 				</anchored>
 			</genericcontrol>
-			<genericcontrol name="actionanchor2">
+			<genericcontrol name="actionanchor1">
 				<anchored width="0" height="0">
 					<top parent="rowend" anchor="bottom" offset="4" />
-					<right offset="-17" />
+					<left offset="17" />
 				</anchored>
 			</genericcontrol>
-			<cc_card_button name="actionbutton2_2">
+			<cc_card_button name="actionbutton1_1">
 				<anchored height="0" width="0">
-					<top parent="actionanchor2" anchor="top" offset="0" />
-					<right parent="actionanchor2" anchor="left" relation="relative" offset="0" />
+					<top parent="actionanchor1" anchor="top" offset="0" />
+					<left parent="actionanchor1" anchor="right" relation="relative" offset="0" />
 				</anchored>
 			</cc_card_button>
-			<cc_card_button name="actionbutton2_1">
+			<cc_card_button name="actionbutton1_2">
 				<anchored height="0" width="0">
-					<top parent="actionanchor2" anchor="top" offset="0" />
-					<right parent="actionanchor2" anchor="left" relation="relative" offset="-8" />
+					<top parent="actionanchor1" anchor="top" offset="0" />
+					<left parent="actionanchor1" anchor="right" relation="relative" offset="16" />
 				</anchored>
 			</cc_card_button>
 			<genericcontrol name="rowend2">
@@ -227,22 +200,22 @@
 					<left offset="17" />
 				</anchored>
 			</genericcontrol>
-			<genericcontrol name="actionanchor3">
+			<genericcontrol name="actionanchor2">
 				<anchored width="0" height="0">
 					<top parent="rowend2" anchor="bottom" offset="4" />
-					<right offset="-17" />
+					<left offset="17" />
 				</anchored>
 			</genericcontrol>
-			<cc_card_button name="actionbutton3_2">
+			<cc_card_button name="actionbutton2_1">
 				<anchored height="0" width="0">
-					<top parent="actionanchor3" anchor="top" offset="0" />
-					<right parent="actionanchor3" anchor="left" relation="relative" offset="0" />
+					<top parent="actionanchor2" anchor="top" offset="0" />
+					<left parent="actionanchor2" anchor="right" relation="relative" offset="0" />
 				</anchored>
 			</cc_card_button>
-			<cc_card_button name="actionbutton3_1">
+			<cc_card_button name="actionbutton2_2">
 				<anchored height="0" width="0">
-					<top parent="actionanchor3" anchor="top" offset="0" />
-					<right parent="actionanchor3" anchor="left" relation="relative" offset="-8" />
+					<top parent="actionanchor2" anchor="top" offset="0" />
+					<left parent="actionanchor2" anchor="right" relation="relative" offset="16" />
 				</anchored>
 			</cc_card_button>
 			<genericcontrol name="rowend3">
@@ -251,10 +224,34 @@
 					<left offset="17" />
 				</anchored>
 			</genericcontrol>
+			<genericcontrol name="actionanchor3">
+				<anchored width="0" height="0">
+					<top parent="rowend3" anchor="bottom" offset="4" />
+					<left offset="17" />
+				</anchored>
+			</genericcontrol>
+			<cc_card_button name="actionbutton3_1">
+				<anchored height="0" width="0">
+					<top parent="actionanchor3" anchor="top" offset="0" />
+					<left parent="actionanchor3" anchor="right" relation="relative" offset="0" />
+				</anchored>
+			</cc_card_button>
+			<cc_card_button name="actionbutton3_2">
+				<anchored height="0" width="0">
+					<top parent="actionanchor3" anchor="top" offset="0" />
+					<left parent="actionanchor3" anchor="right" relation="relative" offset="16" />
+				</anchored>
+			</cc_card_button>
+			<genericcontrol name="rowend4">
+				<anchored width="1" height="0">
+					<top parent="rowend3" anchor="bottom" offset="0" />
+					<left offset="17" />
+				</anchored>
+			</genericcontrol>
 			<!-- Bottom padding: the card art's 5px inset plus an 8px gap, the
 			     same the art leaves above the sentence. -->
 			<genericcontrol name="sizer">
-				<anchored to="rowend3" position="belowleft" height="13" width="1" />
+				<anchored to="rowend4" position="belowleft" height="13" width="1" />
 			</genericcontrol>
 		</sheetdata>
 	</windowclass>
@@ -345,20 +342,22 @@
 			<cc_name_link name="name">
 				<anchored to="namebar" position="insidetopleft" offset="10,2" />
 			</cc_name_link>
-			<stringcontrol name="subtitle">
-				<anchored to="namebar" position="belowleft" offset="10,0" height="15" />
-				<font>cc_subtitle</font>
-				<readonly />
-			</stringcontrol>
-			<!-- The power's name; a link to its record where it resolves. -->
+			<!-- The power's name, under the actor's; a link to its record
+			     where it resolves. -->
 			<cc_name_link name="title">
 				<anchored height="15">
-					<top parent="subtitle" anchor="bottom" offset="0" />
+					<top parent="namebar" anchor="bottom" offset="0" />
 					<left parent="namebar" anchor="left" offset="10" />
 					<right offset="-17" />
 				</anchored>
 				<font>cc_headertitle</font>
 			</cc_name_link>
+			<!-- Who used it, last (see the action card). -->
+			<stringcontrol name="subtitle">
+				<anchored to="title" position="belowleft" offset="0,0" height="15" />
+				<font>cc_subtitle</font>
+				<readonly />
+			</stringcontrol>
 
 			<!-- The power's action rows (attack/save/damage/heal/effect...),
 			     one per line: button, description, and the roll results
@@ -368,7 +367,7 @@
 			     node) cannot be reused here. -->
 			<genericcontrol name="actionbar">
 				<anchored height="0">
-					<top parent="title" anchor="bottom" offset="6" />
+					<top parent="subtitle" anchor="bottom" offset="6" />
 					<left offset="17" />
 					<right offset="-17" />
 				</anchored>
@@ -388,6 +387,11 @@
 					end
 					function onHoverUpdate(x, y)
 						window.onActionHover(x, y);
+					end
+					function onHover(bOver)
+						if not bOver then
+							window.onActionHoverEnd();
+						end
 					end
 				</script>
 			</genericcontrol>
@@ -700,19 +704,23 @@
 			<cc_name_link name="name">
 				<anchored to="namebar" position="insidetopleft" offset="10,2" />
 			</cc_name_link>
-			<stringcontrol name="subtitle">
-				<anchored to="namebar" position="belowleft" offset="10,0" height="15" />
-				<font>cc_subtitle</font>
-				<readonly />
-			</stringcontrol>
-			<!-- Roll type ("Melee Attack", "Check: Dexterity") -->
+			<!-- Roll type ("Melee Attack", "Check: Dexterity"), under the name:
+			     what was rolled matters more than who pressed the button. -->
 			<stringcontrol name="title">
 				<anchored height="15">
-					<top parent="subtitle" anchor="bottom" offset="0" />
+					<top parent="namebar" anchor="bottom" offset="0" />
 					<left parent="namebar" anchor="left" offset="10" />
 					<right parent="resultbox" anchor="left" offset="-4" />
 				</anchored>
 				<font>cc_headertitle</font>
+				<readonly />
+			</stringcontrol>
+			<!-- Who rolled, last; empty when it says nothing the card does not
+			     (ChatCardsManager.getCardSubtitle). Its slot stays, so the body
+			     still starts under the portrait. -->
+			<stringcontrol name="subtitle">
+				<anchored to="title" position="belowleft" offset="0,0" height="15" />
+				<font>cc_subtitle</font>
 				<readonly />
 			</stringcontrol>
 
@@ -774,7 +782,7 @@
 			     bold "Label:" widget and a regular value widget -->
 			<genericcontrol name="line1">
 				<anchored height="16">
-					<top parent="title" anchor="bottom" offset="4" />
+					<top parent="subtitle" anchor="bottom" offset="4" />
 					<left offset="17" />
 					<right parent="resultbox" anchor="left" offset="-8" />
 				</anchored>
@@ -849,19 +857,19 @@
 			<genericcontrol name="actionanchor">
 				<anchored width="0" height="0">
 					<top parent="chip1" anchor="bottom" offset="6" />
-					<right offset="-123" />
+					<left offset="17" />
 				</anchored>
 			</genericcontrol>
-			<cc_card_button name="actionbutton2">
-				<anchored height="0" width="0">
-					<top parent="actionanchor" anchor="top" offset="0" />
-					<right parent="actionanchor" anchor="left" relation="relative" offset="0" />
-				</anchored>
-			</cc_card_button>
 			<cc_card_button name="actionbutton1">
 				<anchored height="0" width="0">
 					<top parent="actionanchor" anchor="top" offset="0" />
-					<right parent="actionanchor" anchor="left" relation="relative" offset="-8" />
+					<left parent="actionanchor" anchor="right" relation="relative" offset="0" />
+				</anchored>
+			</cc_card_button>
+			<cc_card_button name="actionbutton2">
+				<anchored height="0" width="0">
+					<top parent="actionanchor" anchor="top" offset="0" />
+					<left parent="actionanchor" anchor="right" relation="relative" offset="16" />
 				</anchored>
 			</cc_card_button>
 

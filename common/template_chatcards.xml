@@ -47,72 +47,110 @@
 					setAnchoredWidth((nTextWidth or 24) + 12);
 					setAnchoredHeight(14);
 					setVisible(true);
+					-- The width it took, for cards that fit a row of chips.
+					return (nTextWidth or 24) + 12;
 				end
 			</script>
 		</genericcontrol>
 	</template>
 
-	<!-- A card's action button (an adapter's helper, see
-	     ChatCardsManager.registerCardAction): a square-cornered tile in its
-	     own art, bold label, 12px of padding each side and 5px above and
-	     below, so it never reads as a tag pill. setLabel(sText) shows it as
-	     the button, setLabel(sText, true[, sColor]) as the plain italic
-	     note that replaces it once done (sColor: a card theme colour token,
-	     e.g. "positive"/"negative" for an outcome), setLabel("") collapses
-	     it. A release on the
-	     button goes to the window's onActionClicked(sName). Anchor it by
-	     its top and right: it sizes itself to the label. Returns the
-	     height it took. -->
+	<!-- A card's action (an adapter's helper, see
+	     ChatCardsManager.registerCardAction), drawn like a power card's
+	     action row: the action's icon, then its label in bold, no frame.
+	     setLabel(sText, false, nil, sIcon) shows it as a button (hand
+	     cursor, the label tints on hover); setLabel(sText, true[, sColor],
+	     sIcon) as the note that replaces it once done: the same icon, the
+	     outcome text (sColor: a card theme colour token such as
+	     "positive"/"negative", else the muted secondary colour) and a check
+	     mark; setLabel("") collapses it. A release on the button goes to
+	     the window's onActionClicked(sName). Anchor it by its top and one
+	     side: it sizes itself to its content. Returns the height it took. -->
 	<template name="cc_card_button">
 		<genericcontrol>
 			<anchored height="0" width="0" />
 			<script>
+				local ICON_WIDGET = "ccicon";
 				local LABEL_WIDGET = "cclabel";
-				local PAD_X = 12;
-				local PAD_Y = 5;
+				local MARK_WIDGET = "ccmark";
+				-- The power rows' geometry (chatcard_power.lua).
+				local ICON_SIZE = 22;
+				local ROW_H = 24;
+				local TEXT_GAP = 8;
+				local MARK_GAP = 4;
+				local DEFAULT_ICON = "button_roll";
 				local _bButton = false;
-				function setLabel(sText, bDone, sColor)
-					-- Recreated each time: the theme's font may have changed.
-					local wOld = findWidget(LABEL_WIDGET);
-					if wOld then
-						wOld.destroy();
+				local _sColor = nil;
+				local function clearWidgets()
+					for _, sName in ipairs({ ICON_WIDGET, LABEL_WIDGET, MARK_WIDGET }) do
+						local w = findWidget(sName);
+						if w then
+							w.destroy();
+						end
 					end
+				end
+				function setLabel(sText, bDone, sColor, sIcon)
+					-- Recreated each time: the theme's font may have changed.
+					clearWidgets();
 					_bButton = false;
 					setHoverCursor("arrow");
+					setFrame(nil);
 					if (sText or "") == "" then
-						setFrame(nil);
 						setVisible(false);
 						setAnchoredHeight(0);
 						setAnchoredWidth(0);
 						return 0;
 					end
-					local sFont = ChatCardsTheme.font(bDone and "cc_foldtoggle" or "cc_bodybold");
-					local wLabel = addTextWidget({
-						name = LABEL_WIDGET, font = sFont, text = sText, position = "center",
+					local yMid = ROW_H / 2;
+					local nX = 0;
+					addBitmapWidget({
+						name = ICON_WIDGET, icon = ((sIcon or "") ~= "") and sIcon or DEFAULT_ICON,
+						position = "topleft", x = ICON_SIZE / 2, y = yMid,
+						w = ICON_SIZE, h = ICON_SIZE,
 					});
-					local nW, nH = 0, 0;
+					nX = ICON_SIZE + TEXT_GAP;
+					local wLabel = addTextWidget({
+						name = LABEL_WIDGET, font = ChatCardsTheme.font("cc_bodybold"),
+						text = sText, position = "topleft", x = 0, y = yMid,
+					});
+					local nW = 0;
 					if wLabel then
-						if bDone and ((sColor or "") ~= "") then
-							wLabel.setColor(ChatCardsTheme.color(sColor));
-						end
-						nW, nH = wLabel.getSize();
+						nW = wLabel.getSize() or 0;
+						wLabel.setPosition("topleft", nX + math.floor(nW / 2), yMid);
 					end
-					nW = math.max(nW or 0, 24);
-					nH = math.max(nH or 0, 14);
-					local nWidth, nHeight;
+					nX = nX + nW;
 					if bDone then
-						setFrame(nil);
-						nWidth, nHeight = nW, nH;
+						-- Outcome colour when the action reported one, else the
+						-- muted secondary text; a check unless it went badly.
+						_sColor = ((sColor or "") ~= "") and sColor or "headertitle";
+						if wLabel then
+							wLabel.setColor(ChatCardsTheme.color(_sColor));
+						end
+						if sColor ~= "negative" then
+							nX = nX + MARK_GAP;
+							addBitmapWidget({
+								name = MARK_WIDGET, icon = "cc_icon_success",
+								position = "topleft", x = nX + 8, y = yMid, w = 16, h = 13,
+							});
+							nX = nX + 16;
+						end
 					else
-						setFrame(ChatCardsTheme.frame("cc_card_button"));
+						_sColor = "body";
 						setHoverCursor("hand");
 						_bButton = true;
-						nWidth, nHeight = nW + (2 * PAD_X), nH + (2 * PAD_Y);
 					end
-					setAnchoredWidth(nWidth);
-					setAnchoredHeight(nHeight);
+					setAnchoredWidth(nX);
+					setAnchoredHeight(ROW_H);
 					setVisible(true);
-					return nHeight;
+					return ROW_H;
+				end
+				function onHover(bOver)
+					if not _bButton then
+						return;
+					end
+					local wLabel = findWidget(LABEL_WIDGET);
+					if wLabel then
+						wLabel.setColor(ChatCardsTheme.color(bOver and "link_hover" or "body"));
+					end
 				end
 				-- Where the button landed is only known after layout: a card that
 				-- sizes itself around it re-measures then.
