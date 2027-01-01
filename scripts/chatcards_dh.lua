@@ -35,6 +35,8 @@ local COLOR_FEAR_DIE = "FF251566";
 -- Tag on the apply message of resource-only damage or healing (see
 -- onApplySetHealth).
 ECONOMY_MARK = "CCECONOMY";
+-- Tag on the apply message of damage to HP (see encodeDamageMark).
+DAMAGE_MARK = "CCDMG";
 
 function onInit()
 	-- Adapter gate: same-named but incompatible action managers exist on
@@ -84,19 +86,17 @@ function onInit()
 		if (sType == "damage") or (sType == "heal") then
 			sSubRoll = DB.getValue(nodeAction, "resource", "");
 		end
-		local sLabel = StringManager.capitalize(sType);
-		if sType == "attack" then
-			if sSubRoll == "save" then
-				sLabel = "Save";
-			elseif sSubRoll == "mod" then
-				sLabel = "Modifier";
-			end
-		end
 		return { {
 			sSubRoll = (sSubRoll ~= "") and sSubRoll or nil,
-			sLabel = sLabel,
+			sLabel = getRowLabel(nodeAction, sType, sSubRoll),
 		} };
 	end);
+	-- The rows' text in plain words ("Spellcast Roll +2 · Far", "Spend 1
+	-- Hope", "Bolt Beacon: Vulnerable (temporary)") instead of the sheet's
+	-- shorthand; icons, tooltips and the rolls stay the ruleset's.
+	ChatCardsCore.setPowerActionHandler({ getText = getRowText });
+	-- Effect cards and the rows above read effects the same way.
+	ChatCardsManager.setEffectDescriber(describeEffect);
 
 	if ActionAttack and ActionAttack.onAttackResolve then
 		_fAttackResolve = ActionAttack.onAttackResolve;
@@ -205,6 +205,325 @@ function onInit()
 end
 
 --
+--	POWER CARD ROWS IN PLAIN WORDS
+--
+
+local _tRanges = {
+	melee = "Melee", veryclose = "Very Close", close = "Close", far = "Far", veryfar = "Very Far",
+};
+
+-- The sheet's three-letter damage types ("1d8+2 mag") spelled out.
+local _tDamageTypeWords = { phy = "physical", mag = "magic" };
+
+-- A row's bold label: what pressing it does. Duality rolls are named by
+-- the roll the text calls for (a Spellcast Roll, an action roll against a
+-- fixed Difficulty) and otherwise "Attack"; resources read as the game
+-- says them — Hope and Fear are spent and gained, HP, Stress and Armor
+-- marked and cleared.
+function getRowLabel(nodeAction, sType, sSubRoll)
+	if sType == "attack" then
+		if sSubRoll == "save" then
+			return "Reaction Roll";
+		elseif sSubRoll == "mod" then
+			return "Modifier";
+		end
+		local sStat = DB.getValue(nodeAction, "statmod", "");
+		if sStat == "spellcast" then
+			return "Spellcast Roll";
+		elseif DB.getValue(nodeAction, "dc", 0) > 0 then
+			return (sStat ~= "") and (StringManager.capitalize(sStat) .. " Roll") or "Action Roll";
+		end
+		return "Attack";
+	elseif sType == "damage" then
+		if (sSubRoll == "hope") or (sSubRoll == "fear") then
+			return "Spend";
+		elseif (sSubRoll == "stress") or (sSubRoll == "armor") then
+			return "Mark";
+		end
+		return "Damage";
+	elseif sType == "heal" then
+		if (sSubRoll == "hope") or (sSubRoll == "fear") then
+			return "Gain";
+		end
+		return "Clear";
+	end
+	return StringManager.capitalize(sType);
+end
+
+-- "1d8+2 mag [SELF]" -> "1d8+2 magic": the label already says who pays.
+function cleanAmountText(sText)
+	sText = (sText or ""):gsub("%s*%[SELF%]", ""):gsub("%s*%[DIRECT%]", " direct");
+	sText = sText:gsub("(%a+)", function(sWord)
+		return _tDamageTypeWords[sWord] or sWord;
+	end);
+	return StringManager.trim(sText);
+end
+
+local function getActionActor(nodeAction)
+	if PowerManagerCore and PowerManagerCore.getPowerActorNode then
+		return PowerManagerCore.getPowerActorNode(nodeAction);
+	end
+	return nil;
+end
+
+-- "Spellcast Roll +2 · Far", "Attack +3 · Very Close", "Knowledge +2 ·
+-- Difficulty 13": the bonus as the ruleset totals it, then the range and
+-- a fixed Difficulty.
+local function getAttackRowText(nodeAction, sDefault, sLabel)
+	local tParts = {};
+	local sBonus = (sDefault or ""):match("^[%dd]+([%+%-]%d+)") or "";
+	local sStat = DB.getValue(nodeAction, "statmod", "");
+	if (sLabel == "Attack") and (sStat ~= "") then
+		sBonus = StringManager.trim(StringManager.capitalize(sStat) .. " " .. sBonus);
+	end
+	if sBonus ~= "" then
+		table.insert(tParts, sBonus);
+	end
+	local sRange = _tRanges[DB.getValue(nodeAction, "range", "")];
+	if sRange then
+		table.insert(tParts, sRange);
+	end
+	local nDC = DB.getValue(nodeAction, "dc", 0);
+	if nDC > 0 then
+		table.insert(tParts, "Difficulty " .. nDC);
+	end
+	if #tParts == 0 then
+		return sDefault;
+	end
+	return table.concat(tParts, " · ");
+end
+
+-- "Agility · Difficulty 14": the trait rolled and what it must beat. An
+-- adversary's own Difficulty is read off its record, the way the ruleset
+-- does when the Difficulty stat is named.
+local function getReactionRowText(nodeAction, sDefault)
+	local tParts = {};
+	local sSave = DB.getValue(nodeAction, "savetype", "");
+	if sSave ~= "" then
+		table.insert(tParts, StringManager.capitalize(sSave));
+	end
+	local nMod = DB.getValue(nodeAction, "savedcmod", 0);
+	local sStat = DB.getValue(nodeAction, "savedcstat", "");
+	if sStat == "difficulty" then
+		local nodeActor = getActionActor(nodeAction);
+		local nDifficulty = nodeActor and DB.getValue(nodeActor, "difficulty", 0) or 0;
+		if (nDifficulty + nMod) > 0 then
+			table.insert(tParts, "Difficulty " .. (nDifficulty + nMod));
+		end
+	elseif sStat ~= "" then
+		local sDC = StringManager.capitalize(sStat);
+		if nMod ~= 0 then
+			sDC = string.format("%d + %s", nMod, sDC);
+		end
+		table.insert(tParts, "Difficulty " .. sDC);
+	elseif nMod > 0 then
+		table.insert(tParts, "Difficulty " .. nMod);
+	end
+	if DB.getValue(nodeAction, "onmissdamage", "") == "half" then
+		table.insert(tParts, "half damage on a success");
+	end
+	if #tParts == 0 then
+		return sDefault;
+	end
+	return table.concat(tParts, " · ");
+end
+
+local _tDurationUnits = { minute = "minute", hour = "hour", day = "day" };
+
+function getRowText(nodeAction, tData)
+	local sDefault = PowerActionManagerCore.getActionText(nodeAction, tData) or "";
+	local sType = DB.getValue(nodeAction, "type", "");
+	local sSubRoll = tData and tData.sSubRoll or "";
+	if sType == "attack" then
+		if sSubRoll == "save" then
+			return getReactionRowText(nodeAction, sDefault);
+		elseif sSubRoll == "mod" then
+			return sDefault;
+		end
+		return getAttackRowText(nodeAction, sDefault, getRowLabel(nodeAction, sType, sSubRoll));
+	elseif (sType == "damage") or (sType == "heal") then
+		return cleanAmountText(sDefault);
+	elseif sType == "effect" then
+		local sLabel = DB.getValue(nodeAction, "label", "");
+		if sLabel == "" then
+			return sDefault;
+		end
+		local sText = summarizeEffect(sLabel);
+		local nDuration = DB.getValue(nodeAction, "durmod", 0);
+		if nDuration > 0 then
+			local sUnit = _tDurationUnits[DB.getValue(nodeAction, "durunit", "")] or "round";
+			sText = string.format("%s (%d %s%s)", sText, nDuration, sUnit, (nDuration == 1) and "" or "s");
+		end
+		if DB.getValue(nodeAction, "targeting", "") == "self" then
+			sText = sText .. " on self";
+		end
+		return sText;
+	end
+	return sDefault;
+end
+
+--
+--	EFFECTS IN PLAIN WORDS
+--
+
+-- Daggerheart's three conditions (DataCommon.conditions).
+local _tConditionMeanings = {
+	hidden = "rolls against them have disadvantage",
+	restrained = "can't move, but can still act from where they are",
+	vulnerable = "rolls against them have advantage",
+};
+
+local _tFlagTags = {
+	ADVATK = "advantage on attack rolls",
+	DISATK = "disadvantage on attack rolls",
+	GRANTADVATK = "attacks against them have advantage",
+	GRANTDISATK = "attacks against them have disadvantage",
+	ADVCHK = "advantage on action rolls",
+	DISCHK = "disadvantage on action rolls",
+	GRANTADVCHK = "action rolls against them have advantage",
+	GRANTDISCHK = "action rolls against them have disadvantage",
+	ADVSAV = "advantage on reaction rolls",
+	DISSAV = "disadvantage on reaction rolls",
+};
+
+local _tBonusTags = {
+	ATK = "attack rolls", CHECK = "action rolls", SAVE = "reaction rolls",
+	DMG = "damage", HEAL = "healing", EVASION = "Evasion", DIFFICULTY = "Difficulty",
+	PROF = "Proficiency",
+};
+
+-- One rules clause in words, or nil when it isn't one we know.
+function describeTag(sTag, sRest)
+	if _tFlagTags[sTag] and (sRest == "") then
+		return _tFlagTags[sTag];
+	end
+	if _tBonusTags[sTag] and sRest:match("^[%+%-]?%d+$") then
+		return string.format("%+d %s", tonumber(sRest), _tBonusTags[sTag]);
+	end
+	if _tBonusTags[sTag] and sRest:match("^[%+%-]?%d*d%d+") then
+		return string.format("%s%s %s", sRest:match("^[%+%-]") and "" or "+", sRest, _tBonusTags[sTag]);
+	end
+	if (sTag == "RESIST") and (sRest ~= "") then
+		return "resistance to " .. sRest:lower() .. " damage";
+	elseif (sTag == "IMMUNE") and (sRest ~= "") then
+		return "immune to " .. sRest:lower() .. " damage";
+	elseif ((sTag == "REGEN") or (sTag == "REGENE")) and sRest:match("^%d+$") then
+		return "clears " .. sRest .. " HP each turn";
+	end
+	return nil;
+end
+
+-- Splits an effect into its name, conditions, rules words and whether it
+-- is temporary ("[TEMP]"; the stored effect may keep a bare "0" in its
+-- place). bUnknown when any clause is neither.
+local function parseEffect(sEffect)
+	local t = { tConditions = {}, tWords = {}, bTemporary = false, bUnknown = false };
+	local nClause = 0;
+	for sClause in (sEffect .. ";"):gmatch("([^;]*);") do
+		sClause = StringManager.trim(sClause);
+		local sUpper = sClause:upper();
+		if (sUpper == "[TEMP]") or (sUpper == "TEMP") then
+			t.bTemporary = true;
+		elseif sClause:match("^%d+$") then
+			-- The stored copy's placeholder; nothing to say.
+		elseif sClause ~= "" then
+			nClause = nClause + 1;
+			local sKey = sClause:lower();
+			if _tConditionMeanings[sKey] then
+				table.insert(t.tConditions, StringManager.capitalize(sKey));
+			else
+				local sTag, sRest = sClause:match("^(@?%u+)%s*:%s*(.-)%s*$");
+				if not sTag then
+					sTag, sRest = sClause:match("^(%u+)$"), "";
+				end
+				local sWords = sTag and describeTag(sTag, sRest or "");
+				if sWords then
+					table.insert(t.tWords, sWords);
+				elseif (nClause == 1) and not sClause:find(":", 1, true) then
+					t.sName = sClause;
+				else
+					t.bUnknown = true;
+				end
+			end
+		end
+	end
+	return t;
+end
+
+-- The effect cards' name and rules line: "Bolt Beacon" and "Vulnerable:
+-- rolls against them have advantage. Temporary: lasts until cleared." An
+-- effect with anything we can't read keeps its name (or its full text).
+function describeEffect(sEffect, bNameOnly)
+	sEffect = StringManager.trim((sEffect or ""):gsub("%*$", ""));
+	if sEffect == "" then
+		return nil;
+	end
+	local t = parseEffect(sEffect);
+	if t.bUnknown then
+		return t.sName or sEffect, "";
+	end
+	local sName = t.sName;
+	if not sName then
+		if #t.tConditions > 0 then
+			sName = table.concat(t.tConditions, ", ");
+		elseif #t.tWords > 0 then
+			local sWords = table.concat(t.tWords, "; ");
+			sName = sWords:sub(1, 1):upper() .. sWords:sub(2);
+		else
+			return sEffect, "";
+		end
+	end
+	if bNameOnly then
+		return sName, "";
+	end
+	local tLines = {};
+	local bLabels = (#t.tConditions > 1) or (#t.tWords > 0) or (t.sName ~= nil);
+	for _, sCondition in ipairs(t.tConditions) do
+		local sMeaning = _tConditionMeanings[sCondition:lower()];
+		if bLabels then
+			table.insert(tLines, sCondition .. ": " .. sMeaning .. ".");
+		else
+			table.insert(tLines, sMeaning:sub(1, 1):upper() .. sMeaning:sub(2) .. ".");
+		end
+	end
+	if (#t.tWords > 0) and ((t.sName ~= nil) or (#t.tConditions > 0)) then
+		local sWords = table.concat(t.tWords, ", ");
+		table.insert(tLines, sWords:sub(1, 1):upper() .. sWords:sub(2) .. ".");
+	end
+	if t.bTemporary then
+		table.insert(tLines, "Temporary: lasts until cleared.");
+	end
+	return sName, table.concat(tLines, "\n");
+end
+
+-- One line for a power card row: "Bolt Beacon: Vulnerable (temporary)",
+-- "Vulnerable", "+1 attack rolls". Unknown clauses: the text as written.
+function summarizeEffect(sEffect)
+	local t = parseEffect(sEffect or "");
+	if t.bUnknown then
+		return sEffect;
+	end
+	local tParts = {};
+	for _, s in ipairs(t.tConditions) do
+		table.insert(tParts, s);
+	end
+	for _, s in ipairs(t.tWords) do
+		table.insert(tParts, s);
+	end
+	local sText = table.concat(tParts, ", ");
+	if t.sName then
+		sText = (sText ~= "") and (t.sName .. ": " .. sText) or t.sName;
+	end
+	if sText == "" then
+		return sEffect;
+	end
+	if t.bTemporary then
+		sText = sText .. " (temporary)";
+	end
+	return sText;
+end
+
+--
 --	EFFECT ORIGIN
 --
 
@@ -309,7 +628,24 @@ function onApplySetHealth(rActor, rRoll, tApplyData)
 	-- result get the ruleset's short copy, label but no notifications.
 	if isResourceOnly(tTypes) and rRoll then
 		rRoll.sLabel = StringManager.trim((rRoll.sLabel or "") .. " [" .. ECONOMY_MARK .. "]");
+	elseif bDamage and rRoll and tApplyData.tThresholds then
+		rRoll.sLabel = StringManager.trim((rRoll.sLabel or "") .. " " .. encodeDamageMark(rActor, tApplyData));
 	end
+end
+
+-- What the apply message leaves out, for the applied card: the damage
+-- before thresholds (the message's own number is the HP marked), the
+-- thresholds it was measured against — a PC's only, an adversary's stay
+-- with the GM — and the HP left. "[CCDMG 13|7|14|0|pc]".
+function encodeDamageMark(rActor, tApplyData)
+	local nDamage = tApplyData.nDmgWounds or tApplyData.nValue or 0;
+	local bPC = ActorManager.isPC(rActor);
+	local tThresholds = tApplyData.tThresholds or {};
+	local tHP = (tApplyData.tHealth or {}).hp or {};
+	local nLeft = (tHP.nTotal or 0) - (tHP.nWounds or 0);
+	return string.format("[%s %d|%d|%d|%d|%s]", DAMAGE_MARK, nDamage,
+		bPC and (tThresholds.major or 0) or 0, bPC and (tThresholds.severe or 0) or 0,
+		nLeft, bPC and "pc" or "npc");
 end
 
 -- True when every damage/heal type is a resource (and there is one).
@@ -477,13 +813,10 @@ end
 --
 
 -- tContext: { rSource, rTarget, rRoll, sLabel }
+-- No pill repeats the card's title (Attack, Damage Roll, Healing): the
+-- pills say what is worth spotting — duality, advantage, damage types.
 function getAttackTags(t)
-	local tTags;
-	if t.rTarget then
-		tTags = { { sText = "Attack", sStyle = "negative" } };
-	else
-		tTags = { { sText = "Action" } };
-	end
+	local tTags = {};
 	for _, tTag in ipairs(getDualityTags(t)) do
 		table.insert(tTags, tTag);
 	end
@@ -494,19 +827,11 @@ function getAttackTags(t)
 end
 
 function getDamageTags(t)
-	local tTags = { { sText = "Damage", sStyle = "negative" } };
-	for _, tTag in ipairs(getClauseTypeTags(t.rRoll)) do
-		table.insert(tTags, tTag);
-	end
-	return tTags;
+	return getClauseTypeTags(t.rRoll);
 end
 
 function getHealTags(t)
-	local tTags = { { sText = "Healing", sStyle = "positive" } };
-	for _, tTag in ipairs(getClauseTypeTags(t.rRoll)) do
-		table.insert(tTags, tTag);
-	end
-	return tTags;
+	return getClauseTypeTags(t.rRoll);
 end
 
 -- The duality outcome as pills: which die won, and the doubles crit. The
@@ -552,7 +877,7 @@ function getClauseTypeTags(rRoll)
 			sType = sType:lower();
 			if not tSeen[sType] then
 				tSeen[sType] = true;
-				table.insert(tTags, { sText = StringManager.capitalize(sType) });
+				table.insert(tTags, { sText = (sType == "hp") and "HP" or StringManager.capitalize(sType) });
 			end
 		end
 	end
@@ -658,13 +983,32 @@ function onAttackResolve(rSource, rTarget, rRoll, rMessage)
 		end
 		tCard.sMods = ChatCardsManager.encodeTags({ { sText = sModLine } });
 	end
+	-- What the roll had to beat: an adversary's Difficulty, a PC's
+	-- Evasion. Players see it only for targets on their side; the GM's
+	-- copy gets it through a private update (as PF2 does with AC).
+	local tGMOnly = {};
 	if rTarget then
-		tCard.sLine1 = "Target: " .. ChatCardsManager.getActorName(rTarget);
-		if rRoll.nDefenseVal then
-			tCard.sFormula = tCard.sFormula .. " vs " .. rRoll.nDefenseVal;
+		local sName = "Target: " .. ChatCardsManager.getActorName(rTarget);
+		tCard.sLine1 = sName;
+		local nDefense = tonumber(rRoll.nDefenseVal);
+		if nDefense then
+			local sDefense = string.format("%s (%s %d)", sName,
+				ActorManager.isPC(rTarget) and "Evasion" or "Difficulty", nDefense);
+			local sFormula = tCard.sFormula .. " vs " .. nDefense;
+			if ActorManager.isFaction(rTarget, "friend") then
+				tCard.sLine1 = sDefense;
+				tCard.sFormula = sFormula;
+			else
+				tGMOnly.sLine1 = sDefense;
+				tGMOnly.sFormula = sFormula;
+			end
 		end
 	elseif (tonumber(rRoll.nTarget) or 0) > 0 then
-		tCard.sLine1 = "DC: " .. tonumber(rRoll.nTarget);
+		tCard.sLine1 = "Difficulty: " .. tonumber(rRoll.nTarget);
+	end
+	if next(tGMOnly) ~= nil then
+		tCard.sCardId = ChatCardsManager.nextCardId();
+		ChatCardsManager.sendCardFieldsUpdate(tCard.sCardId, tGMOnly, true);
 	end
 	tCard.sTags = ChatCardsManager.buildTags("attack",
 		{ rSource = rSource, rTarget = rTarget, rRoll = rRoll, sLabel = sLabel });
@@ -749,10 +1093,26 @@ end
 function onSaveRoll(rSource, rTarget, rRoll)
 	ActionSave.onSave(rSource, rTarget, rRoll);
 
+	-- The trait names the modifier line ("Agility -1"), as the action
+	-- card names its trait.
 	local nDC = tonumber(rRoll.nTarget) or 0;
+	local sMods = "";
+	if (rRoll.sSave or "") ~= "" then
+		local sTrait = StringManager.capitalize(rRoll.sSave);
+		if (rRoll.nMod or 0) ~= 0 then
+			sTrait = string.format("%s %+d", sTrait, rRoll.nMod);
+		end
+		sMods = ChatCardsManager.encodeTags({ { sText = sTrait } });
+	end
 	ChatCardsManager.sendRollCard(rSource, rRoll, {
 		sTitle = "Reaction Roll",
-		sLine1 = (nDC > 0) and ("DC: " .. nDC) or "",
+		-- No Difficulty: the ruleset compared against 0 (a PC reacting to a
+		-- power that names the adversary's Difficulty finds none on the
+		-- PC, nor on the desktop's Difficulty tracker), so it always
+		-- succeeds. The card says so rather than show an unexplained
+		-- success.
+		sLine1 = (nDC > 0) and ("Difficulty: " .. nDC) or "Difficulty: none set",
+		sMods = sMods,
 		sOutcome = outcomeText(rRoll),
 	});
 
@@ -785,33 +1145,69 @@ local function hpPhrase(n)
 	return string.format("%d HP", n);
 end
 
--- "Archer Guard loses 2 HP (7 damage, Major)." / resisted: "loses no HP
--- (7 damage, resisted)". The players' short copy carries no amount and no
--- notes: nil, so the plain "takes damage" stays.
+local _tSeverityStyles = { Major = "negative", Severe = "negative", Massive = "negative" };
+
+-- The applied card: "**Razir** marks **2 HP**." with why under it — "13
+-- damage: Major (thresholds 7 / 14)." (a PC's thresholds; an adversary's
+-- stay with the GM) — the severity as a chip, and what the last HP means:
+-- a PC's death move, an adversary defeated. Resisted damage marks no HP.
+-- The players' short copy carries no HP line: nil, so the plain "takes
+-- damage" stays.
 function formatDamageBanner(sText, sTarget, nValue)
 	local nHp, sSeverity = readHpLine(sText, "resource_adjustment_marks");
-	if nHp then
-		local tDetail = {};
-		if nValue then
-			table.insert(tDetail, string.format("%d damage", nValue));
+	local sDamage, sMajor, sSevere, sLeft, sKind = sText:match(
+		"%[" .. DAMAGE_MARK .. " (%d+)|(%d+)|(%d+)|(%-?%d+)|(%a+)%]");
+	local bResisted = (sText:match("%[RESISTED%]") ~= nil);
+	if not nHp and not bResisted then
+		return nil;
+	end
+	local tCard = { sTarget = sTarget, sVerb = "marks", sOf = "", sAmount = hpPhrase(nHp or 0) };
+	local tNotes = {};
+	local tTags = {};
+	-- Non-breaking spaces keep the amounts whole at a wrap.
+	local NB = "\194\160";
+	if bResisted then
+		tCard.sAmount = "no HP";
+		if sDamage then
+			table.insert(tNotes, sDamage .. NB .. "damage, resisted.");
 		end
+		table.insert(tTags, { sText = "Resisted", sStyle = "positive" });
+	elseif sDamage then
+		local sWhy = sDamage .. NB .. "damage";
 		if sSeverity ~= "" then
-			table.insert(tDetail, sSeverity);
+			sWhy = sWhy .. ": " .. sSeverity;
 		end
-		local sDetail = (#tDetail > 0) and string.format(" (%s)", table.concat(tDetail, ", ")) or "";
-		return string.format("%s loses %s%s", sTarget, hpPhrase(nHp), sDetail);
+		if (tonumber(sMajor) or 0) > 0 then
+			sWhy = sWhy .. " (thresholds " .. sMajor .. NB .. "/" .. NB .. sSevere .. ")";
+		end
+		table.insert(tNotes, sWhy .. ".");
 	end
-	if nValue and sText:match("%[RESISTED%]") then
-		return string.format("%s loses no HP (%d damage, resisted)", sTarget, nValue);
+	if (sSeverity or "") ~= "" then
+		table.insert(tTags, { sText = sSeverity, sStyle = _tSeverityStyles[sSeverity] });
 	end
-	return nil;
+	local sArmor = sText:match("%[[^%]]*" .. Interface.getString("resource_adjustment_armorslot")
+		.. "%]%s*" .. Interface.getString("resource_adjustment_marks") .. "%s+(%d+)");
+	if sArmor then
+		table.insert(tNotes, string.format("Marked %s Armor Slot%s.", sArmor, (sArmor == "1") and "" or "s"));
+	end
+	if nHp and sLeft and (tonumber(sLeft) <= 0) then
+		if sKind == "pc" then
+			table.insert(tNotes, "Last HP marked: " .. sTarget .. " must make a death move.");
+		else
+			table.insert(tNotes, "Last HP marked: defeated.");
+		end
+		table.insert(tTags, 1, { sText = "0 HP", sStyle = "negative" });
+	end
+	tCard.sNotes = table.concat(tNotes, "\n");
+	tCard.sTags = ChatCardsManager.encodeTags(tTags);
+	return tCard;
 end
 
--- "Razir recovers 2 HP".
+-- "**Razir** clears **2 HP**."
 function formatHealBanner(sText, sTarget, nValue)
 	local nHp = readHpLine(sText, "resource_adjustment_clears");
 	if nHp then
-		return string.format("%s recovers %s", sTarget, hpPhrase(nHp));
+		return { sTarget = sTarget, sVerb = "clears", sAmount = hpPhrase(nHp), sOf = "" };
 	end
 	return nil;
 end
@@ -825,7 +1221,7 @@ function onDamageRoll(rSource, rTarget, rRoll)
 	-- when it was rolled, so don't card it again.
 	if (rRoll.sType == "damage") and not rRoll.sChatCardsRedrop then
 		if isFixedEconomyRoll(rRoll) then
-			reportFixedEconomyRoll(rRoll);
+			reportFixedEconomyRoll(rRoll, rTarget);
 		else
 			sendDamageCard(rSource, rTarget, rRoll);
 		end
@@ -836,7 +1232,7 @@ end
 function onHealRoll(rSource, rTarget, rRoll)
 	if (rRoll.sType == "heal") and not rRoll.sChatCardsRedrop then
 		if isFixedEconomyRoll(rRoll) then
-			reportFixedEconomyRoll(rRoll);
+			reportFixedEconomyRoll(rRoll, rTarget);
 		else
 			sendHealCard(rSource, rTarget, rRoll);
 		end
@@ -858,10 +1254,15 @@ function isFixedEconomyRoll(rRoll)
 	return isResourceOnly(tTypes);
 end
 
--- A power card's row still reports its amount.
-function reportFixedEconomyRoll(rRoll)
-	ChatCardsManager.sendActionResult(rRoll, "set",
-		tostring(rRoll.nTotal or ActionsManager.total(rRoll)), "");
+-- A power card's row still reports its amount; without a target nothing
+-- was applied, and the row says so.
+function reportFixedEconomyRoll(rRoll, rTarget)
+	local sTotal = tostring(rRoll.nTotal or ActionsManager.total(rRoll));
+	if rTarget then
+		ChatCardsManager.sendActionResult(rRoll, "set", sTotal, "");
+	else
+		ChatCardsManager.sendActionResult(rRoll, "set", sTotal .. " (no target)", "negative");
+	end
 end
 
 function sendDamageCard(rSource, rTarget, rRoll)

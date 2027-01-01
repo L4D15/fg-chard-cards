@@ -80,6 +80,15 @@
 				local DEFAULT_ICON = "button_roll";
 				local _bButton = false;
 				local _sColor = nil;
+				-- A card on its own art (Daggerheart's hope and fear) gives its
+				-- own font and colours: window.getCardButtonStyle() returns
+				-- { sFont, sColor, sHoverColor } (colours as hex).
+				local function getStyle()
+					if window.getCardButtonStyle then
+						return window.getCardButtonStyle() or {};
+					end
+					return {};
+				end
 				local function clearWidgets()
 					for _, sName in ipairs({ ICON_WIDGET, LABEL_WIDGET, MARK_WIDGET }) do
 						local w = findWidget(sName);
@@ -108,10 +117,14 @@
 						w = ICON_SIZE, h = ICON_SIZE,
 					});
 					nX = ICON_SIZE + TEXT_GAP;
+					local tStyle = getStyle();
 					local wLabel = addTextWidget({
-						name = LABEL_WIDGET, font = ChatCardsTheme.font("cc_bodybold"),
+						name = LABEL_WIDGET, font = tStyle.sFont or ChatCardsTheme.font("cc_bodybold"),
 						text = sText, position = "topleft", x = 0, y = yMid,
 					});
+					if wLabel and tStyle.sColor then
+						wLabel.setColor(tStyle.sColor);
+					end
 					local nW = 0;
 					if wLabel then
 						nW = wLabel.getSize() or 0;
@@ -149,7 +162,12 @@
 					end
 					local wLabel = findWidget(LABEL_WIDGET);
 					if wLabel then
-						wLabel.setColor(ChatCardsTheme.color(bOver and "link_hover" or "body"));
+						local tStyle = getStyle();
+						if bOver then
+							wLabel.setColor(tStyle.sHoverColor or ChatCardsTheme.color("link_hover"));
+						else
+							wLabel.setColor(tStyle.sColor or ChatCardsTheme.color("body"));
+						end
 					end
 				end
 				-- Where the button landed is only known after layout: a card that

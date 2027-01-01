@@ -38,7 +38,7 @@ function setData(t)
 	-- The GM prompt variant ("X has rolled with fear"): the button that
 	-- banks the fear point. Only the fear windowclass has the control.
 	if applyfear then
-		applyfear.setVisible(t.sPrompt == "1");
+		applyfear.setLabel((t.sPrompt == "1") and "Gain 1 Fear" or "", false, nil, "button_action_heal_fear");
 	end
 	-- The player prompt variants ("X has rolled with hope" with the
 	-- take-a-hope button; the crit prompt "X has rolled a critical" adds
@@ -50,13 +50,39 @@ function setData(t)
 		local nodeChar = DB.findNode(t.sActorNode or "");
 		local bCanApply = Session.IsHost or ((nodeChar ~= nil) and DB.isOwner(nodeChar));
 		if applyhope then
-			applyhope.setVisible((t.sPrompt == "1") and bCanApply);
+			applyhope.setLabel(((t.sPrompt == "1") and bCanApply) and "Gain 1 Hope" or "",
+				false, nil, "button_action_heal_hope");
 		end
 		if applystress then
-			applystress.setVisible((t.sPromptStress == "1") and bCanApply);
+			applystress.setLabel(((t.sPromptStress == "1") and bCanApply) and "Clear 1 Stress" or "",
+				false, nil, "button_action_heal_stress");
 		end
 	end
 	renderSentence();
+end
+
+-- The prompt actions are cc_card_button rows, like a power card's: their
+-- press lands here by control name.
+function onActionClicked(sName)
+	if sName == "applyfear" then
+		onFearApply();
+	elseif sName == "applyhope" then
+		onHopeApply();
+	elseif sName == "applystress" then
+		onStressApply();
+	end
+end
+
+-- The rows' text on this card's own art: light on the fear card's indigo,
+-- ink on the hope card's gold (the theme's colours would not read there).
+function getCardButtonStyle()
+	local sClass = getClass();
+	if sClass == "chatcard_fear" then
+		return { sFont = "cc_bodybold_light", sColor = LIGHT_TEXT_COLOR, sHoverColor = "FFF9D77A" };
+	elseif sClass == "chatcard_hope" then
+		return { sFont = "cc_bodybold_ink", sColor = INK_TEXT_COLOR, sHoverColor = "FF5C3A00" };
+	end
+	return nil;
 end
 
 -- The card-update OOB's entry point (ChatCardsManager.handleCardUpdateOOB):

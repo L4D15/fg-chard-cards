@@ -89,7 +89,12 @@ commits, commit messages prefixed with the branch name).
   adapter's job. Also holds `setPowerRecordClass` (the windowclass a power
   card's title link opens, since the power record class is a system's, not
   CoreRPG's), `setPowerRowBuilder` (how one action node splits into a power
-  card's rows — 5E's cast split, Daggerheart's subroll/resource fields) and
+  card's rows — 5E's cast split, Daggerheart's subroll/resource fields; a
+  row may carry `sGroup` and `bFooter`), `setPowerRowGroups` (the system's
+  result categories: label, style, order and the outcome categories each
+  group matches; roll builders report a target's category as the `tOutcome`
+  of `ChatCardsManager.sendActionResult`, and the card folds the sections
+  that did not happen) and
   `registerDieStyles` (die glyph accents keyed by a one-letter type prefix
   in a card's encoded dice — Daggerheart's hope/fear dice). For systems
   outside CoreRPG's power plumbing: `setPowerActionHandler` (a row's icon,
@@ -136,8 +141,12 @@ commits, commit messages prefixed with the branch name).
   `fDone` says it was already taken, it keeps the icon and shows the
   outcome (`sDoneLabel`, or what `fRun` returned) in the muted secondary
   colour, or the style's colour, with a check mark unless the style is
-  "negative". Built locally from `{ sTarget, sVerb, sAmount, sOf, sNotes,
-  sTags, sAction }` by the adapter's message formatter.
+  "negative". A card on art the theme doesn't cover (Daggerheart's hope
+  and fear cards) gives the rows its own font and colours through
+  `window.getCardButtonStyle()` (`{ sFont, sColor, sHoverColor }`). Built
+  locally from `{ sTarget, sVerb, sAmount, sOf, sNotes, sTags, sAction }`
+  by the adapter's message formatter, or from an apply banner whose
+  `fFormat` returns that table instead of a sentence.
   Roll cards (`chatcard_action`) take actions too: the adapter's roll
   card builder sets `tExtra.tActions` (specs in play order, `"id"` or
   `"id:arg"`), `sendRollCard` sends them as `sActions` and mints an

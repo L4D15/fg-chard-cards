@@ -754,16 +754,21 @@ end
 -- so resolve hooks can call it unconditionally. sMode "add" appends to the
 -- row's current volley (per-target rolls), "set" replaces it (one shared
 -- total resolving once per target would otherwise repeat itself).
-function sendActionResult(rRoll, sMode, sText, sStyle)
+-- tOutcome (optional) = { sCategory, sWho }: the result category this roll
+-- landed in for one target (a PF2 degree), which picks the card's row
+-- groups (ChatCardsCore.setPowerRowGroups); sWho names the target, empty
+-- for a roll against a fixed DC. It travels with the entry, so it is as
+-- secret as the entry is.
+function sendActionResult(rRoll, sMode, sText, sStyle, tOutcome)
 	local tMark = getRollMark(rRoll);
 	if not tMark then
 		return;
 	end
-	sendActionResultDirect(tMark, tMark.bSecret or isRollSecret(rRoll), sMode, sText, sStyle);
+	sendActionResultDirect(tMark, tMark.bSecret or isRollSecret(rRoll), sMode, sText, sStyle, tOutcome);
 end
 
 -- Direct form, for row actions that resolve without a roll (apply effect).
-function sendActionResultDirect(tMark, bSecret, sMode, sText, sStyle)
+function sendActionResultDirect(tMark, bSecret, sMode, sText, sStyle, tOutcome)
 	local msgOOB = {
 		type = OOB_MSGTYPE_CARDRESULT,
 		sCardId = tMark.sCardId,
@@ -772,6 +777,8 @@ function sendActionResultDirect(tMark, bSecret, sMode, sText, sStyle)
 		sMode = sMode or "add",
 		sText = tostring(sText or ""),
 		sStyle = sStyle or "",
+		sCategory = (tOutcome and tOutcome.sCategory) or "",
+		sWho = (tOutcome and tOutcome.sWho) or "",
 	};
 	-- Same routing as the cards: secret results reach the GM only, whose
 	-- copy of a secret card is the only one that exists anyway.
@@ -788,7 +795,8 @@ function handleCardResultOOB(msgOOB)
 	local w = _tCardsById[msgOOB.sCardId or ""];
 	if w and w.applyActionResult then
 		w.applyActionResult(msgOOB.sRow or "", msgOOB.sVolley or "",
-			msgOOB.sMode or "add", msgOOB.sText or "", msgOOB.sStyle or "");
+			msgOOB.sMode or "add", msgOOB.sText or "", msgOOB.sStyle or "",
+			msgOOB.sCategory or "", msgOOB.sWho or "");
 	end
 end
 
@@ -1677,10 +1685,15 @@ function addApplyBanner(sText, tPhrase)
 	end
 	local nValue = tonumber(sText:match("%[(%-?%d+)%]"));
 	-- An adapter may word the banner itself (Daggerheart: damage becomes
-	-- HP marked by threshold); nil falls back to the plain phrase.
+	-- HP marked by threshold) — a sentence for the system card, or a
+	-- chatcard_applied table ({ sTarget, sVerb, sAmount, sNotes, sTags });
+	-- nil falls back to the plain phrase.
 	if type(tPhrase.fFormat) == "function" then
 		local bOK, vResult = pcall(tPhrase.fFormat, sText, sTarget, nValue);
-		if bOK and ((vResult or "") ~= "") then
+		if bOK and (type(vResult) == "table") then
+			addCard("chatcard_applied", vResult);
+			return;
+		elseif bOK and ((vResult or "") ~= "") then
 			addSystemCard(vResult);
 			return;
 		elseif not bOK then

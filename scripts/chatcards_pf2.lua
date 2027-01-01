@@ -207,6 +207,7 @@ function onInit()
 			return sName;
 		end);
 		ChatCardsCore.setPowerRowBuilder(getSpellActionRows);
+		ChatCardsCore.setPowerRowGroups(_tRowGroups);
 		ChatCardsCore.setPowerActionHandler({
 			getIcon = getSpellActionIcon,
 			getText = getSpellActionText,
@@ -295,6 +296,49 @@ function readDegree(sText)
 	end
 	return "";
 end
+
+-- Row-group categories (ChatCardsCore.setPowerRowGroups): the action
+-- nodes' resultstate values. A degree or a strike outcome names one; the
+-- ranges match several.
+local _tDegreeCategories = {
+	["Critical Success"] = "critsuccess", ["Success"] = "success",
+	["Failure"] = "failure", ["Critical Failure"] = "critfailure",
+	["Critical Hit"] = "critsuccess", ["Hit"] = "success",
+	["Miss"] = "failure", ["Critical Miss"] = "critfailure",
+};
+
+-- The tOutcome a row result carries (see ChatCardsManager.sendActionResult),
+-- or nil when the degree is unknown or hidden.
+function getDegreeOutcome(sDegree, rWho)
+	local sCategory = _tDegreeCategories[sDegree or ""];
+	if not sCategory then
+		return nil;
+	end
+	local sWho = "";
+	if type(rWho) == "table" then
+		sWho = ChatCardsManager.getActorName(rWho) or "";
+	end
+	return { sCategory = sCategory, sWho = sWho };
+end
+
+_tRowGroups = {
+	critsuccess = { sLabel = "Critical Success", sStyle = "positive", nOrder = 1,
+		tMatch = { critsuccess = true } },
+	successplus = { sLabel = "Success or better", sStyle = "positive", nOrder = 2,
+		tMatch = { critsuccess = true, success = true } },
+	success = { sLabel = "Success", sStyle = "positive", nOrder = 3,
+		tMatch = { success = true } },
+	successminus = { sLabel = "Success or worse", sStyle = "neutral", nOrder = 4,
+		tMatch = { success = true, failure = true, critfailure = true } },
+	failureplus = { sLabel = "Failure or better", sStyle = "neutral", nOrder = 5,
+		tMatch = { critsuccess = true, success = true, failure = true } },
+	failure = { sLabel = "Failure", sStyle = "negative", nOrder = 6,
+		tMatch = { failure = true } },
+	failureminus = { sLabel = "Failure or worse", sStyle = "negative", nOrder = 7,
+		tMatch = { failure = true, critfailure = true } },
+	critfailure = { sLabel = "Critical Failure", sStyle = "negative", nOrder = 8,
+		tMatch = { critfailure = true } },
+};
 
 function degreeStyle(sOutcome)
 	if (sOutcome or ""):match("Failure$") or (sOutcome or ""):match("Miss$") then
@@ -553,7 +597,8 @@ _tBuilders.attack = function(rSource, rTarget, rRoll)
 	if rRoll.sResult == "crit" then
 		sEntry = sEntry .. " Crit";
 	end
-	ChatCardsManager.sendActionResult(rRoll, "add", sEntry, degreeStyle(tExtra.sOutcome));
+	ChatCardsManager.sendActionResult(rRoll, "add", sEntry, degreeStyle(tExtra.sOutcome),
+		getDegreeOutcome(tExtra.sOutcome, rTarget));
 	return tExtra;
 end
 _tBuilders.grapple = _tBuilders.attack;
@@ -709,7 +754,8 @@ _tBuilders.save = function(rSource, rTarget, rRoll, tMessages)
 		end
 		local bSecret = tMark.bSecret or ChatCardsManager.isRollSecret(rRoll)
 			or not ActionsManager.getShowResultToPlayer(rSource, rCaster);
-		ChatCardsManager.sendActionResultDirect(tMark, bSecret, "add", sEntry, degreeStyle(sDegree));
+		ChatCardsManager.sendActionResultDirect(tMark, bSecret, "add", sEntry, degreeStyle(sDegree),
+			getDegreeOutcome(sDegree, rSource));
 	end
 	return tExtra;
 end
@@ -992,13 +1038,16 @@ function onApplyVsDC(rSource, rTarget, rRoll, bSecret, sAttackType, sDesc, ...)
 	-- colour (replacing the plain entry the roller's client sent).
 	local tMark = (type(rRoll) == "table") and ChatCardsManager.getRollMark(rRoll) or nil;
 	if tMark then
-		-- The total as the host's line states it ("... [25] CRITICAL
-		-- SUCCESS"): the host's copy of the roll may not add up the same.
-		local sTotal = tLine.sText:match("%[(%-?%d+)%]%s*[%u%s]+$");
+		-- The total as the host's line states it: ActionVsDC writes it
+		-- right after the desc, before any degree-effect note or target
+		-- ("... [25] -> [at Arabus] CRITICAL SUCCESS"), so it is the first
+		-- bare number in brackets. The host's copy of the roll may not add
+		-- up the same.
+		local sTotal = tLine.sText:match("%[(%-?%d+)%]");
 		local sEntry = sTotal and getCheckRowEntry({ nTotal = tonumber(sTotal) }, tFields.sOutcome)
 			or getCheckRowEntry(rRoll, tFields.sOutcome);
 		ChatCardsManager.sendActionResultDirect(tMark, tMark.bSecret or bSecretResult,
-			"set", sEntry, degreeStyle(tFields.sOutcome));
+			"set", sEntry, degreeStyle(tFields.sOutcome), getDegreeOutcome(tFields.sOutcome, rTarget));
 	end
 	if nDC and (type(rTarget) ~= "table") then
 		-- A fixed DC, the activity's own: public.
@@ -2082,7 +2131,10 @@ function getSpellActionRows(nodeAction, sType)
 	else
 		local tLabels = { damage = "Damage", heal = "Heal", effect = "Effect", skill = "Check" };
 		if tLabels[sType] then
-			table.insert(tRows, { sLabel = tLabels[sType] });
+			-- An action that applies on one degree (or range) of the
+			-- power's check or save goes in that degree's section.
+			local sState = DB.getValue(nodeAction, "resultstate", "");
+			table.insert(tRows, { sLabel = tLabels[sType], sGroup = _tRowGroups[sState] and sState or nil });
 		end
 	end
 	-- The sheet's Apply All Actions, after the last action: each target gets
@@ -2092,7 +2144,7 @@ function getSpellActionRows(nodeAction, sType)
 	if nodePower and (DB.getValue(nodePower, "showapplyallactions", 0) == 1) then
 		local tActions = UtilityManager.getNodeSortedChildren(nodePower, "actions");
 		if tActions[#tActions] == nodeAction then
-			table.insert(tRows, { sSubRoll = APPLY_ALL_SUBROLL, sLabel = "Apply" });
+			table.insert(tRows, { sSubRoll = APPLY_ALL_SUBROLL, sLabel = "Apply", bFooter = true });
 		end
 	end
 	return tRows;
@@ -2148,7 +2200,7 @@ local _tResultStateLabels = {
 	successminus = "Success or worse", failureplus = "Failure or better",
 };
 
-function getSpellActionText(nodeAction, tData)
+function getSpellActionText(nodeAction, tData, bWithState)
 	local sKind = getSpellRowKind(nodeAction, tData);
 	if sKind == APPLY_ALL_SUBROLL then
 		return "By each target's result";
@@ -2202,7 +2254,12 @@ function getSpellActionText(nodeAction, tData)
 	sText = sText:gsub("%s*vs%.?%s*%[targets%]", ""):gsub("%s*Fixed DC = (%d+)", " DC %1");
 	sText = StringManager.trim(sText);
 	-- An activity's rolls that apply on one degree of its check (Treat
-	-- Wounds: 4d8 on a critical success, 1d8 damage on a critical failure).
+	-- Wounds: 4d8 on a critical success, 1d8 damage on a critical failure):
+	-- on the card the degree is the row's section header, so only the
+	-- tooltip spells it out.
+	if not bWithState then
+		return sText;
+	end
 	local sState = _tResultStateLabels[DB.getValue(nodeAction, "resultstate", "")];
 	if sState and sText ~= "" then
 		sText = sText .. " (" .. sState .. ")";
@@ -2211,7 +2268,7 @@ function getSpellActionText(nodeAction, tData)
 end
 
 function getSpellActionTooltip(nodeAction, tData)
-	return getSpellActionText(nodeAction, tData);
+	return getSpellActionText(nodeAction, tData, true);
 end
 
 function performSpellAction(draginfo, nodeAction, tData)

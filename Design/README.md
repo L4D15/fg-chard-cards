@@ -538,6 +538,44 @@ on the rendered pixels):
 - **Hero Point reroll** stays in the card's right-click menu only; a
   corner icon hinting at it was tried and dropped.
 
+### 2027-01-01 — Daggerheart cards unified with the PF2 pass
+- Power card rows say what pressing them does, in the game's words: Spend
+  / Gain Hope and Fear, Mark / Clear HP, Stress and Armor, "Spellcast
+  Roll", "Reaction Roll Agility · Difficulty 14", effects described
+  ("Bolt Beacon: Vulnerable (temporary)") instead of the sheet's
+  shorthand.
+- The hope/fear prompts' actions are rows like every other card action
+  (the template takes a per-card font and colours for art it doesn't
+  theme: `window.getCardButtonStyle()`).
+- Applied damage uses the applied card with the reason under it (damage
+  before thresholds, severity, the thresholds for PCs, the death move at
+  the last HP), as PF2 does for 0 HP.
+- No pill repeats the card title (Attack, Damage, Healing); a target's
+  Difficulty or Evasion shows like PF2's AC (GM-only unless an ally).
+
+### 2027-01-01 — Power card rows grouped by result or option
+Rows that only apply on some result of a roll on the card, or in one
+variant of the power, sit in sections instead of carrying a suffix.
+- **Two axes, one core.** *Result* groups depend on a roll on the card
+  (PF2 degrees, Daggerheart Critical / Success / Failure / with Hope / with
+  Fear, 5E hit/miss later); *option* groups are picked before rolling (PF2's
+  1/2/3 actions, a Daggerheart card's modes). The adapter declares its
+  categories (`ChatCardsCore.setPowerRowGroups`) and each row's group; the
+  power card draws, marks and folds for every system.
+- **Layout.** Ungrouped rows on top, sections in the adapter's order under
+  a coloured header with a hairline rule, footer rows (Apply All Actions)
+  last. Before the roll every section shows, so the stakes are visible.
+- **After the roll** the sections that happened stay open with the targets'
+  names on the header; the rest fold into "+ N other results", expanded
+  per client. The category rides the row's result entry, so it is exactly
+  as secret as the result.
+- **Data gaps.** PF2 degrees come from `resultstate` (automatic). PF2 Heal's
+  variants and every Daggerheart result link exist only in the text, so
+  they are assigned from the card row's right-click menu (GM and owner),
+  stored on the action node; no sheet editor controls, no text inference.
+- **Order of work:** PF2 degrees plus the core; then options and the
+  right-click assignment; Daggerheart last.
+
 ## Open questions
 
 - Where to capture the itemized modifier breakdown ("Base +14, Bless +1") —

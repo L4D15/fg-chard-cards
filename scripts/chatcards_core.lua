@@ -60,8 +60,29 @@ end
 -- compound cast into Attack and Save rows; Daggerheart reads the action
 -- node's own subroll/resource fields). A builder returns a list of
 -- { sSubRoll, sLabel } — sSubRoll rides into the PowerActionManagerCore
--- handlers — or nil to fall back to the default.
+-- handlers — or nil to fall back to the default. A row may also carry
+-- sGroup (a key of the registered row groups, below) and bFooter (kept
+-- after the groups, like PF2's Apply All Actions).
 local _fPowerRowBuilder = nil;
+
+-- Power-card row groups: rows that only apply on some result of a roll on
+-- the same card (PF2's degrees of success). The adapter registers its
+-- categories as tGroups[sKey] = { sLabel, sStyle, nOrder, tMatch }: sStyle
+-- tints the header (positive / negative / neutral), nOrder sorts the
+-- sections, and tMatch is the set of outcome categories the group applies
+-- on (a single degree matches itself; a range like "Success or better"
+-- lists several). Roll builders report the category each target got with
+-- their result entry (ChatCardsManager.sendActionResult's tOutcome); the
+-- card then marks the matching sections and folds the rest.
+local _tPowerRowGroups = {};
+
+function setPowerRowGroups(tGroups)
+	_tPowerRowGroups = tGroups or {};
+end
+
+function getPowerRowGroup(sGroup)
+	return _tPowerRowGroups[sGroup or ""];
+end
 
 function setPowerRowBuilder(fn)
 	_fPowerRowBuilder = fn;
