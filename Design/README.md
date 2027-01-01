@@ -508,6 +508,73 @@ dedicated badge; anything else falls back to a "?" icon. Speech cards read
 the message's own chat asset and fall back to a name lookup with
 `ChatIdentityManager.getAssetByName`.
 
+### 2027-01-01 — UX pass: contrast, one action style, header order
+From a design review of every PF2 card (screenshots in FG, contrast measured
+on the rendered pixels):
+- **Contrast.** Every text colour on a card meets WCAG AA (4.5:1) on its own
+  card art. Parchment changed: roll title `#574F42`, subtitle and neutral
+  outcome `#6E5A2A`, success `#23692A`, failure `#A32626`, effect rules text
+  `#4E3449` (was 1.9:1), fold toggle `#574F42`; the `positive`/`negative`
+  tokens match success/failure, and the die shapes darkened to `#7E7766` so
+  their white numbers read. Dark's failure red went to `#EE7A7A`; Terminal
+  already passed. The effect rules text and the fold toggle lost their
+  thin italic. Dark is regenerated from parchment
+  (`Design/gen_dark_theme.py --xml-only` rewrites only its XML).
+- **One action style.** Card actions (Roll Damage, Apply Dying, Roll
+  Reflex Save...) are drawn like a power card's action rows: icon, bold
+  label, no frame, label tinted on hover, left-aligned under the chips.
+  Done, they keep the icon with the outcome and a check. Power rows are
+  clickable across the whole row, with the same hover. The framed
+  `cc_card_button` art is no longer drawn.
+- **Header order.** Name, then what was rolled, then who rolled; the last
+  is left empty when redundant (the GM on an NPC, a player on their own
+  PC). Its slot stays so the body keeps clear of the portrait.
+- **Card backgrounds.** Parchment = something rolled or used (roll and
+  power cards); grey = a consequence, prompt or system line (applied
+  damage, the PF2 save prompt, turns); lilac = an effect's lifecycle.
+- **Chips under the result box.** A chip row long enough to reach under
+  the box stays whole; the box's contents move to its top and the row
+  drops below them.
+- **Hero Point reroll** stays in the card's right-click menu only; a
+  corner icon hinting at it was tried and dropped.
+
+### 2027-01-01 — Daggerheart cards unified with the PF2 pass
+- Power card rows say what pressing them does, in the game's words: Spend
+  / Gain Hope and Fear, Mark / Clear HP, Stress and Armor, "Spellcast
+  Roll", "Reaction Roll Agility · Difficulty 14", effects described
+  ("Bolt Beacon: Vulnerable (temporary)") instead of the sheet's
+  shorthand.
+- The hope/fear prompts' actions are rows like every other card action
+  (the template takes a per-card font and colours for art it doesn't
+  theme: `window.getCardButtonStyle()`).
+- Applied damage uses the applied card with the reason under it (damage
+  before thresholds, severity, the thresholds for PCs, the death move at
+  the last HP), as PF2 does for 0 HP.
+- No pill repeats the card title (Attack, Damage, Healing); a target's
+  Difficulty or Evasion shows like PF2's AC (GM-only unless an ally).
+
+### 2027-01-01 — Power card rows grouped by result
+Rows that only apply on some result of a roll on the card sit in sections
+instead of carrying a suffix.
+- **Only what the game's data says.** A system feeds the grouping only
+  where its action data links a row to a result (PF2's `resultstate`).
+  Where the link exists only in the rules text (PF2 Heal's 1/2/3-action
+  variants, every Daggerheart "on success" consequence) the rows stay
+  ungrouped: no text inference, no manual assignment. (A picker for
+  variants with a right-click assignment on each row was built and
+  dropped: too much machinery for data the game doesn't provide.)
+- **One core.** The adapter declares its categories
+  (`ChatCardsCore.setPowerRowGroups`) and each row's group; the power card
+  draws, marks and folds for every system.
+- **Layout.** Ungrouped rows on top, sections in the adapter's order under
+  a coloured header with a hairline rule, footer rows (Apply All Actions)
+  last behind a divider. Before the roll every section shows, so the stakes
+  are visible.
+- **After the roll** the sections that happened stay open with the targets'
+  names on the header; the rest fold into "+ N other results" ("+ N results
+  (none apply)" when nothing matched), expanded per client. The category
+  rides the row's result entry, so it is exactly as secret as the result.
+
 ## Open questions
 
 - Where to capture the itemized modifier breakdown ("Base +14, Bless +1") —

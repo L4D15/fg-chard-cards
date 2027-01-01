@@ -34,12 +34,7 @@ end
 function setData(t)
 	_tData = t;
 
-	local sLogic = t.sLogic or "";
-	logic.setValue(sLogic);
-	if sLogic == "" then
-		logic.setAnchoredHeight(0);
-	end
-
+	_nRenderedWidth = nil;
 	renderSentence();
 end
 
@@ -64,7 +59,7 @@ function renderSentence()
 	end
 	_nRenderedWidth = nWidth;
 
-	local nHeight = ChatCardsManager.setRichText(sentence, getSentenceSegments(), nWidth, LINE_HEIGHT);
+	local nHeight = ChatCardsManager.setRichText(sentence, getCardSegments(), nWidth, LINE_HEIGHT);
 	sentence.setAnchoredHeight(nHeight);
 end
 
@@ -94,6 +89,19 @@ local function actorSegment(sName, sSuffix)
 	return ChatCardsManager.applyActorLink(
 		{ sText = sName .. (sSuffix or ""), sFont = FONT_BOLD },
 		ChatCardsManager.getActorNodeByName(sName));
+end
+
+-- The sentence, then the effect's rules text (sLogic) on lines of its own
+-- in the effect-logic font. One rich-text control for both: a separate
+-- string control under the sentence, left empty, kept the card from
+-- growing when the sentence wrapped.
+function getCardSegments()
+	local tSegments = getSentenceSegments();
+	local sFontLogic = ChatCardsTheme.font("cc_effectlogic");
+	for sLine in ((_tData and _tData.sLogic) or ""):gmatch("[^\n]+") do
+		table.insert(tSegments, { sText = sLine, sFont = sFontLogic, bNewLine = true });
+	end
+	return tSegments;
 end
 
 function getSentenceSegments()

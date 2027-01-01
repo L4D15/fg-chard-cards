@@ -299,6 +299,12 @@ function addCard(sClass, tData)
 	-- release itself via unregisterCard from onClose.
 	if ((tData.sCardId or "") ~= "") and (w.applyActionResult or w.updateCard) then
 		_tCardsById[tData.sCardId] = w;
+		-- Updates that outran the card (see handleCardUpdateOOB).
+		for _, msgUpdate in ipairs(takePendingUpdates(tData.sCardId)) do
+			if w.updateCard then
+				w.updateCard(msgUpdate);
+			end
+		end
 	end
 
 	local tWindows = _cList.getWindows();
@@ -462,6 +468,12 @@ function supersedeNotices(msgOOB)
 	end
 end
 
+-- Line breaks compared loosely: the message's "\r" reads back from the
+-- notice's string control as "\n".
+local function sameNoticeText(a, b)
+	return (a or ""):gsub("\r\n?", "\n") == (b or ""):gsub("\r\n?", "\n");
+end
+
 function closeRecentNotice(sText)
 	if not _cList then
 		return false;
@@ -469,7 +481,7 @@ function closeRecentNotice(sText)
 	local tWindows = _cList.getWindows();
 	for j = #tWindows, math.max(1, #tWindows - SUPERSEDE_LOOKBACK + 1), -1 do
 		local w = tWindows[j];
-		if (w.getClass() == "chatcard_notice") and w.text and (w.text.getValue() == sText) then
+		if (w.getClass() == "chatcard_notice") and w.text and sameNoticeText(w.text.getValue(), sText) then
 			w.close();
 			return true;
 		end
@@ -481,7 +493,7 @@ end
 -- message (the same roll made again) is shown until its own card says so.
 function takePendingSupersede(sText)
 	for i, s in ipairs(_tPendingSupersedes) do
-		if s == sText then
+		if sameNoticeText(s, sText) then
 			table.remove(_tPendingSupersedes, i);
 			return true;
 		end
@@ -510,11 +522,50 @@ function sendCardUpdateOOB(tFields, bSecret, tUsers)
 	end
 end
 
+-- An update can outrun its card: the card is sent by the rolling client,
+-- the update by the host once it resolved the roll against a DC only it
+-- knows (PF2's saves and skill actions), and the two travel separately.
+-- Updates for ids no card holds yet wait in a short list that addCard
+-- drains; clients that never get the card just age them out.
+local MAX_PENDING_UPDATES = 20;
+local _tPendingUpdates = {};
+
 function handleCardUpdateOOB(msgOOB)
 	local w = _tCardsById[msgOOB.sCardId or ""];
 	if w and w.updateCard then
 		w.updateCard(msgOOB);
+	elseif (msgOOB.sCardId or "") ~= "" then
+		table.insert(_tPendingUpdates, msgOOB);
+		if #_tPendingUpdates > MAX_PENDING_UPDATES then
+			table.remove(_tPendingUpdates, 1);
+		end
 	end
+end
+
+function takePendingUpdates(sCardId)
+	local tTaken = {};
+	for i = #_tPendingUpdates, 1, -1 do
+		if _tPendingUpdates[i].sCardId == sCardId then
+			table.insert(tTaken, 1, table.remove(_tPendingUpdates, i));
+		end
+	end
+	return tTaken;
+end
+
+-- Fields of an already-sent roll card, rewritten in every copy (the action
+-- card's updateCard): sOutcome, sLine1, sLine2, sMods and sFormula replace
+-- the card's own, sAddTags (encodeTags) is appended to its chips. For
+-- results only another client can work out — PF2's host resolving a save
+-- against a DC the roller never sees.
+function sendCardFieldsUpdate(sCardId, tFields, bSecret, tUsers)
+	if (sCardId or "") == "" then
+		return;
+	end
+	local tUpdate = { sCardId = sCardId, sFields = "1" };
+	for k, v in pairs(tFields or {}) do
+		tUpdate[k] = v;
+	end
+	sendCardUpdateOOB(tUpdate, bSecret, tUsers);
 end
 
 -- ===== Link cards =====
@@ -623,7 +674,8 @@ function getRollMark(rRoll)
 		return nil;
 	end
 	local s = rRoll.sCCMark
-		or (rRoll.sSaveDesc or ""):match("%[" .. MARK_TAG .. " ([^%]]+)%]");
+		or (rRoll.sSaveDesc or ""):match("%[" .. MARK_TAG .. " ([^%]]+)%]")
+		or (rRoll.sDesc or ""):match("%[" .. MARK_TAG .. " ([^%]]+)%]");
 	if not s then
 		return nil;
 	end
@@ -649,6 +701,17 @@ function performMarkedAction(sCardId, sRow, sVolley, bSecret, fn)
 	end
 end
 
+-- Roll types whose save-vs hops to the target's client through an OOB that
+-- only carries the desc (5E's ActionPower; adapters add their own, PFRPG2's
+-- castsave/spellsave).
+local _tDescMarkTypes = { powersave = true };
+
+function registerDescMarkTypes(tTypes)
+	for _, sType in ipairs(tTypes or {}) do
+		_tDescMarkTypes[sType] = true;
+	end
+end
+
 local function stampMarkedRoll(rRoll)
 	if not _tPendingMark or (type(rRoll) ~= "table") then
 		return;
@@ -657,7 +720,9 @@ local function stampMarkedRoll(rRoll)
 	-- Save-vs hops to the target's client through ActionPower's OOB,
 	-- which only carries the desc; ride along as a bracketed tag (the
 	-- card texts strip bracketed tags, and the native chat is hidden).
-	if rRoll.sType == "powersave" then
+	-- Once: a roll may pass through more than one of the wrapped entry
+	-- points (performAction, then the multi-action path).
+	if _tDescMarkTypes[rRoll.sType or ""] and not (rRoll.sDesc or ""):find("[" .. MARK_TAG .. " ", 1, true) then
 		rRoll.sDesc = (rRoll.sDesc or "") .. " [" .. MARK_TAG .. " " .. rRoll.sCCMark .. "]";
 	end
 end
@@ -689,16 +754,21 @@ end
 -- so resolve hooks can call it unconditionally. sMode "add" appends to the
 -- row's current volley (per-target rolls), "set" replaces it (one shared
 -- total resolving once per target would otherwise repeat itself).
-function sendActionResult(rRoll, sMode, sText, sStyle)
+-- tOutcome (optional) = { sCategory, sWho }: the result category this roll
+-- landed in for one target (a PF2 degree), which picks the card's row
+-- groups (ChatCardsCore.setPowerRowGroups); sWho names the target, empty
+-- for a roll against a fixed DC. It travels with the entry, so it is as
+-- secret as the entry is.
+function sendActionResult(rRoll, sMode, sText, sStyle, tOutcome)
 	local tMark = getRollMark(rRoll);
 	if not tMark then
 		return;
 	end
-	sendActionResultDirect(tMark, tMark.bSecret or isRollSecret(rRoll), sMode, sText, sStyle);
+	sendActionResultDirect(tMark, tMark.bSecret or isRollSecret(rRoll), sMode, sText, sStyle, tOutcome);
 end
 
 -- Direct form, for row actions that resolve without a roll (apply effect).
-function sendActionResultDirect(tMark, bSecret, sMode, sText, sStyle)
+function sendActionResultDirect(tMark, bSecret, sMode, sText, sStyle, tOutcome)
 	local msgOOB = {
 		type = OOB_MSGTYPE_CARDRESULT,
 		sCardId = tMark.sCardId,
@@ -707,6 +777,8 @@ function sendActionResultDirect(tMark, bSecret, sMode, sText, sStyle)
 		sMode = sMode or "add",
 		sText = tostring(sText or ""),
 		sStyle = sStyle or "",
+		sCategory = (tOutcome and tOutcome.sCategory) or "",
+		sWho = (tOutcome and tOutcome.sWho) or "",
 	};
 	-- Same routing as the cards: secret results reach the GM only, whose
 	-- copy of a secret card is the only one that exists anyway.
@@ -723,7 +795,8 @@ function handleCardResultOOB(msgOOB)
 	local w = _tCardsById[msgOOB.sCardId or ""];
 	if w and w.applyActionResult then
 		w.applyActionResult(msgOOB.sRow or "", msgOOB.sVolley or "",
-			msgOOB.sMode or "add", msgOOB.sText or "", msgOOB.sStyle or "");
+			msgOOB.sMode or "add", msgOOB.sText or "", msgOOB.sStyle or "",
+			msgOOB.sCategory or "", msgOOB.sWho or "");
 	end
 end
 
@@ -761,6 +834,29 @@ end
 -- "Attack:red;Advantage:green;Finesse" — the suffix is the style name, and
 -- no suffix means neutral. ';' and ':' are separators, so they are stripped
 -- from labels.
+-- Pills never wrap: a row wider than the card stretches it past the chat.
+-- Lists are most important first, so trailing pills are dropped until the
+-- row fits. Budget measured in FG (card at the default chat width): each
+-- pill costs its text plus about 3 characters of padding; 51 fits, 56 does
+-- not.
+local TAG_ROW_BUDGET = 52;
+function fitTagsToRow(tTags)
+	if type(tTags) ~= "table" then
+		return tTags;
+	end
+	local nUsed = 0;
+	for i, tTag in ipairs(tTags) do
+		nUsed = nUsed + #(tTag.sText or "") + 3;
+		if nUsed > TAG_ROW_BUDGET then
+			for j = #tTags, i, -1 do
+				table.remove(tTags, j);
+			end
+			break;
+		end
+	end
+	return tTags;
+end
+
 function encodeTags(tTags)
 	local t = {};
 	for _, tTag in ipairs(tTags or {}) do
@@ -873,7 +969,8 @@ function sendRollCard(rSource, rRoll, tExtra)
 		sActorNode = rActor and ActorManager.getCreatureNodeName(rActor) or "",
 		sSub = rRoll.sUser or (Session.IsHost and "Gamemaster" or User.getUsername()),
 		sTitle = sTitle,
-		sFormula = buildDiceFormula(rRoll.aDice, rRoll.nMod or 0),
+		-- The adapter's own when it adds to it (PF2's "1d20+12 vs 18").
+		sFormula = tExtra.sFormula or buildDiceFormula(rRoll.aDice, rRoll.nMod or 0),
 		-- The adapter's dice row when the ruleset took dice out of the
 		-- roll (Mothership drops the discarded advantage dice outright):
 		-- the card still shows them, dimmed.
@@ -925,6 +1022,11 @@ function sendRollCard(rSource, rRoll, tExtra)
 	if #tActions > 0 then
 		tFields.sActions = table.concat(tActions, ";");
 		tFields.sCardId = nextCardId();
+	end
+	-- An id the adapter minted itself, so a later update can find the card
+	-- (sendCardFieldsUpdate).
+	if (tExtra.sCardId or "") ~= "" then
+		tFields.sCardId = tExtra.sCardId;
 	end
 	-- The chat messages this card replaces (see supersedeNotices).
 	for i, sText in ipairs(tExtra.tSupersedes or {}) do
@@ -1103,6 +1205,39 @@ function isCardActionDone(sSpec, tData)
 	return tAction and callCardAction(tAction.fDone, tData, sArg) and true or false;
 end
 
+-- The action's icon, drawn like a power card row's button: sIcon or
+-- fIcon(tData, sArg) from its registration, else the card button's default
+-- (CoreRPG's button_roll). CoreRPG's row icons (button_action_attack,
+-- _damage, _heal, _save, _effect, button_roll) exist in every ruleset.
+function getCardActionIcon(sSpec, tData)
+	local tAction, sArg = resolveCardAction(sSpec);
+	if not tAction then
+		return "";
+	end
+	return callCardAction(tAction.fIcon, tData, sArg) or tAction.sIcon or "";
+end
+
+-- The card header's "who rolled" line, or "" when it says nothing the
+-- card does not: the GM on a creature that is not a player character, or
+-- a player on their own character. It shows when someone acts for another
+-- (the GM rolling for a PC, a player for a companion they do not own).
+function getCardSubtitle(t)
+	local sSub = (t and t.sSub) or "";
+	if sSub == "" then
+		return "";
+	end
+	local sActorNode = t.sActorNode or "";
+	local nodeActor = (sActorNode ~= "") and DB.findNode(sActorNode) or nil;
+	local bPC = sActorNode:match("^charsheet%.") ~= nil;
+	if (sSub == "Gamemaster") and not bPC then
+		return "";
+	end
+	if bPC and nodeActor and (DB.getOwner(nodeActor) == sSub) then
+		return "";
+	end
+	return sSub;
+end
+
 function getCardActionLabel(sSpec, tData)
 	local tAction, sArg = resolveCardAction(sSpec);
 	if not tAction then
@@ -1144,6 +1279,32 @@ function sendCardActionDone(sCardId, sSpec, sText, sStyle, bSecret, tUsers)
 		sActionDone = sText,
 		sActionStyle = sStyle or "",
 	}, bSecret, tUsers);
+end
+
+-- Card menu items: an entry in a card's right-click radial menu, for an
+-- action too rare to earn a button on every card (PF2's Hero Point
+-- reroll). By id:
+--   sLabel, sIcon, nPosition       the radial entry (positions 1-8)
+--   fAvailable(tData)              per client, when the card is drawn
+--   fRun(tData)                    the selection
+local _tCardMenuItems = {};
+
+function registerCardMenuItem(sId, tItem)
+	if ((sId or "") ~= "") and (type(tItem) == "table") then
+		_tCardMenuItems[sId] = tItem;
+	end
+end
+
+-- The items this client may use on a card, by radial position.
+function getCardMenuItems(tData)
+	local tItems = {};
+	for _, tItem in pairs(_tCardMenuItems) do
+		local bOK, bAvailable = pcall(tItem.fAvailable or function() return true; end, tData);
+		if bOK and bAvailable and tItem.nPosition and not tItems[tItem.nPosition] then
+			tItems[tItem.nPosition] = tItem;
+		end
+	end
+	return tItems;
 end
 
 -- System messages an adapter turns into cards itself, when they fit none
@@ -1304,7 +1465,7 @@ function formatRoundNotice(sText)
 	return StringManager.capitalize(sTag:lower()) .. " " .. sNumber;
 end
 
--- "[TURN] Wololo" -> "Turn advanced. Is Wololo turn". With the "show effects
+-- "[TURN] Wololo" -> "It's Wololo's turn". With the "show effects
 -- on turn" option (RSHE) the engine appends the actor's effects as further
 -- indented lines, so only the first line is rewritten and the rest is kept.
 function formatTurnNotice(sText)
@@ -1317,7 +1478,7 @@ function formatTurnNotice(sText)
 	if (sTag ~= Interface.getString("combat_tag_turn")) or (sName == "") then
 		return nil;
 	end
-	return string.format(text("Turn advanced. Is %s turn"), sName) .. sRest;
+	return string.format(text("It's %s's turn"), sName) .. sRest;
 end
 
 -- The effect-applied notice, from EffectManager.onEffectAddNotify:
@@ -1328,6 +1489,53 @@ end
 -- parseEffectStatusNotice), the rest stay notices.
 -- Returns the card's pieces: name, rules logic, source (may be empty) and
 -- target. The wording is the card's business, not this one's.
+-- How an adapter reads an effect string for the effect cards:
+-- fn(sEffect, bNameOnly) returns the card's name and the line under it
+-- (nil name: the core's own split). bNameOnly for the status notices
+-- (expired, removed...), which show the name alone.
+local _fEffectDescriber = nil;
+function setEffectDescriber(fn)
+	_fEffectDescriber = fn;
+end
+
+function describeEffect(sEffect, bNameOnly)
+	if not _fEffectDescriber then
+		return nil;
+	end
+	local bOK, sName, sLogic = pcall(_fEffectDescriber, sEffect or "", bNameOnly);
+	if bOK and ((sName or "") ~= "") then
+		return sName, sLogic or "";
+	end
+	return nil;
+end
+
+-- The power an unnamed effect came from ("[from Mage Armor]" on its
+-- applied notice), remembered by target and effect text so its status
+-- notices (expired, removed...) can name it too. Session memory only:
+-- after a reload the status card falls back to the effect's own words.
+local MAX_EFFECT_ORIGINS = 200;
+local _tEffectOrigins = {};
+local _tEffectOriginOrder = {};
+
+local function effectOriginKey(sTarget, sEffect)
+	return StringManager.trim(sTarget or "") .. "|" .. StringManager.trim(sEffect or "");
+end
+
+function rememberEffectOrigin(sTarget, sEffect, sPower)
+	local sKey = effectOriginKey(sTarget, sEffect);
+	if not _tEffectOrigins[sKey] then
+		table.insert(_tEffectOriginOrder, sKey);
+		if #_tEffectOriginOrder > MAX_EFFECT_ORIGINS then
+			_tEffectOrigins[table.remove(_tEffectOriginOrder, 1)] = nil;
+		end
+	end
+	_tEffectOrigins[sKey] = sPower;
+end
+
+function getEffectOrigin(sTarget, sEffect)
+	return _tEffectOrigins[effectOriginKey(sTarget, sEffect)];
+end
+
 function parseEffectNotice(sText)
 	local sLabel, sEffect = sText:match("^([^%[]+)%s*%['(.-)'%]");
 	if not sLabel or (StringManager.trim(sLabel) ~= Interface.getString("effect_label")) then
@@ -1347,8 +1555,18 @@ function parseEffectNotice(sText)
 	if sPower then
 		sName = sPower;
 		sLogic = sEffect;
+		rememberEffectOrigin(sTarget, sEffect, sPower);
 	elseif sName == "" then
 		sName = text("Unknown effect");
+	end
+	local sDescName, sDescLogic = describeEffect(sEffect, false);
+	if sDescName then
+		-- A power named by "[from X]" keeps the name slot.
+		if sPower then
+			sLogic = sDescLogic;
+		else
+			sName, sLogic = sDescName, sDescLogic;
+		end
 	end
 	return {
 		sName = sName,
@@ -1391,7 +1609,12 @@ function parseEffectStatusNotice(sText)
 	if not sLabel then
 		-- With the "shorten effects" option (EFFSHORT) a multi-clause effect
 		-- arrives unquoted, cut to its first clause plus '*': "[Bless*]".
+		-- The cut keeps the opening quote of a quoted string:
+		-- "['IFT: CUSTOM(Hunt Prey)*]".
 		sLabel, sEffect, sRest = sText:match("^([^%[]+)%[([^%]]*)%]%s*%->%s*(.+)$");
+		if sEffect then
+			sEffect = sEffect:gsub("^'", ""):gsub("'$", "");
+		end
 	end
 	if not sLabel or (StringManager.trim(sLabel) ~= Interface.getString("effect_label")) then
 		return nil;
@@ -1408,13 +1631,23 @@ function parseEffectStatusNotice(sText)
 		sName = StringManager.trim(sEffect);
 		sLogic = "";
 	end
+	local sDescName = describeEffect(sEffect, true);
+	if sDescName then
+		sName, sLogic = sDescName, "";
+	end
+	-- The power it came from, when this session saw it applied.
+	local sTarget = sRest:match("%[on ([^%]]+)%]") or "";
+	local sPower = getEffectOrigin(sTarget, sEffect);
+	if sPower then
+		sName, sLogic = sPower, "";
+	end
 	if sName == "" then
 		return nil;
 	end
 	return {
 		sName = sName,
 		sLogic = sLogic,
-		sTarget = sRest:match("%[on ([^%]]+)%]") or "",
+		sTarget = sTarget,
 		sStatus = tStatus.sPhrase,
 		bStatusFirst = tStatus.bStatusFirst or false,
 	};
@@ -1486,10 +1719,15 @@ function addApplyBanner(sText, tPhrase)
 	end
 	local nValue = tonumber(sText:match("%[(%-?%d+)%]"));
 	-- An adapter may word the banner itself (Daggerheart: damage becomes
-	-- HP marked by threshold); nil falls back to the plain phrase.
+	-- HP marked by threshold) — a sentence for the system card, or a
+	-- chatcard_applied table ({ sTarget, sVerb, sAmount, sNotes, sTags });
+	-- nil falls back to the plain phrase.
 	if type(tPhrase.fFormat) == "function" then
 		local bOK, vResult = pcall(tPhrase.fFormat, sText, sTarget, nValue);
-		if bOK and ((vResult or "") ~= "") then
+		if bOK and (type(vResult) == "table") then
+			addCard("chatcard_applied", vResult);
+			return;
+		elseif bOK and ((vResult or "") ~= "") then
 			addSystemCard(vResult);
 			return;
 		elseif not bOK then

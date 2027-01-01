@@ -4,7 +4,7 @@ A Fantasy Grounds Unity extension that replaces the chat log with a card-style
 message display — rolls, spells, speech and system messages each rendered as
 their own card, in the spirit of modern VTT chat streams.
 
-> **Version 1.0.2.** Tested in 5E, Daggerheart and Mothership campaigns.
+> **Version 1.0.2.** Tested in 5E, Daggerheart and Mothership campaigns; Pathfinder 2E support in progress.
 
 ## What you get
 
@@ -62,6 +62,7 @@ ChatCards is built on CoreRPG with per-system adapters:
 | [5E](Docs/DnD5E.md) | Full: dedicated attack/damage/heal/save/check cards, spell cards with action rows, effect origins |
 | [Daggerheart](Docs/Daggerheart.md) | Full: duality action/attack cards (Hope/Fear die tints, tags and crits), reaction, damage, heal and experience cards, effect origins, and ability cards with rollable action rows via a "send to chat" button added to the character sheet |
 | [Mothership](Docs/Mothership.md) | Full: see below. Works with the "Mothership en español" extension, in Spanish |
+| [Pathfinder 2E](Docs/Pathfinder2.md) | In progress: Strike, check, save, skill-action, flat/recovery check, damage and heal cards with degrees of success; applied damage, turn, Hero Point and effect notices. Spell/activity cards and card buttons to come |
 | Other CoreRPG-based rulesets | Generic: speech, story, system and table cards, plus a generic card for every dice roll |
 
 ### Mothership

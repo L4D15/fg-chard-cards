@@ -44,9 +44,9 @@ end
 -- would change), and a plain note once taken — the outcome it reported
 -- (here or, by the card's sCardId, from whoever pressed it elsewhere), or
 -- the action's own done label. Parts with nothing to show for this client
--- drop out, and so do empty rows. Up to three rows of two parts; the
--- first row shares the chips' row, unless it starts with "!" (a row of
--- its own: its buttons are too wide to sit beside the chips).
+-- drop out, and so do empty rows. Up to three rows of two parts, under
+-- the chips and left-aligned like a power card's rows (a leading "!" on a
+-- row, which used to keep it off the chips' row, is still accepted).
 local _tActionState = {};
 local _tSlotSpecs = {};
 local MAX_ROWS = 3;
@@ -112,10 +112,6 @@ local function renderActions()
 			end
 		end
 		if #tShown > 0 then
-			-- Kept off the chips' row: an empty first row under them.
-			if tRow.bOwnRow and (#tShownRows == 0) and hasChips() then
-				table.insert(tShownRows, {});
-			end
 			table.insert(tShownRows, tShown);
 		end
 	end
@@ -127,16 +123,17 @@ local function renderActions()
 			table.remove(tShown, 1);
 		end
 		local nMax = 0;
-		for i = 2, 1, -1 do
+		for i = 1, 2 do
 			local cSlot = self["actionbutton" .. r .. "_" .. i];
-			local tAction = tShown[#tShown - (2 - i)];
+			local tAction = tShown[i];
 			local nHeight = 0;
 			if tAction then
 				_tSlotSpecs[cSlot.getName()] = tAction.sSpec;
+				local sIcon = ChatCardsManager.getCardActionIcon(tAction.sSpec, _tData);
 				if tAction.sState == "button" then
-					nHeight = cSlot.setLabel(tAction.sText);
+					nHeight = cSlot.setLabel(tAction.sText, false, nil, sIcon);
 				else
-					nHeight = cSlot.setLabel(tAction.sText, true, tAction.sColor);
+					nHeight = cSlot.setLabel(tAction.sText, true, tAction.sColor, sIcon);
 				end
 			else
 				cSlot.setLabel("");
@@ -244,18 +241,19 @@ function setTags(sTags)
 			cChip.setText("", nil);
 		end
 	end
+	-- The chips' row, then up to three action rows under it, each left-
+	-- aligned like a power card's rows.
 	local tHeights = renderActions();
-	local nChips = (#tTags > 0) and CHIP_HEIGHT or 0;
-	local nRow = math.max(tHeights[1], nChips);
-	if nRow > 0 then
-		chippad.setAnchoredHeight(ROW_GAP + math.floor((nRow - nChips) / 2));
-		rowend.setAnchoredHeight(ROW_GAP + nRow);
+	if #tTags > 0 then
+		chippad.setAnchoredHeight(ROW_GAP);
+		rowend.setAnchoredHeight(ROW_GAP + CHIP_HEIGHT);
 	else
 		chippad.setAnchoredHeight(0);
 		rowend.setAnchoredHeight(0);
 	end
-	rowend2.setAnchoredHeight((tHeights[2] > 0) and (ROW_GAP + tHeights[2]) or 0);
-	rowend3.setAnchoredHeight((tHeights[3] > 0) and (ROW_GAP + tHeights[3]) or 0);
+	rowend2.setAnchoredHeight((tHeights[1] > 0) and (ROW_GAP + tHeights[1]) or 0);
+	rowend3.setAnchoredHeight((tHeights[2] > 0) and (ROW_GAP + tHeights[2]) or 0);
+	rowend4.setAnchoredHeight((tHeights[3] > 0) and (ROW_GAP + tHeights[3]) or 0);
 end
 
 function renderSentence()

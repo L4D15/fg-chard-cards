@@ -7,7 +7,7 @@ mockup, architecture diagram, decision log — in
 [`Design/`](Design/README.md); and each supported ruleset has a living
 document of what's carded and how its adapter is wired in
 [`Docs/`](Docs/) ([DnD5E](Docs/DnD5E.md), [Daggerheart](Docs/Daggerheart.md),
-[Mothership](Docs/Mothership.md)).
+[Mothership](Docs/Mothership.md), [Pathfinder 2E](Docs/Pathfinder2.md)).
 When an adapter changes, its doc changes with it.
 
 ## Workflow
@@ -89,9 +89,31 @@ commits, commit messages prefixed with the branch name).
   adapter's job. Also holds `setPowerRecordClass` (the windowclass a power
   card's title link opens, since the power record class is a system's, not
   CoreRPG's), `setPowerRowBuilder` (how one action node splits into a power
-  card's rows — 5E's cast split, Daggerheart's subroll/resource fields) and
+  card's rows — 5E's cast split, Daggerheart's subroll/resource fields; a
+  row may carry `sGroup` and `bFooter`), `setPowerRowGroups` (the system's
+  result categories: label, style, order and the outcome categories each
+  group matches; roll builders report a target's category as the `tOutcome`
+  of `ChatCardsManager.sendActionResult`, and the card folds the sections
+  that did not happen) and
   `registerDieStyles` (die glyph accents keyed by a one-letter type prefix
-  in a card's encoded dice — Daggerheart's hope/fear dice).
+  in a card's encoded dice — Daggerheart's hope/fear dice). For systems
+  outside CoreRPG's power plumbing: `setPowerActionHandler` (a row's icon,
+  text, tooltip and roll; `PowerActionManagerCore` by default) and
+  `setPowerDescriptionBuilder` (the folded description from the system's
+  own fields), `setPowerNameFormatter` (how a stored power name shows).
+  The roll and power cards' header reads actor name, then what was rolled
+  or used (the title), then who rolled (`sSub`), which
+  `ChatCardsManager.getCardSubtitle` leaves empty when it adds nothing:
+  the GM on a non-PC, a player on their own PC.
+  `ChatCardsManager.setEffectDescriber(fn)`: `fn(sEffect, bNameOnly)`
+  returns the effect card's name and the line under it (the effect in the
+  system's words), or nil for the core's own split; `bNameOnly` for the
+  status notices (expired, ended...).
+  `sendPowerCard`'s `sUser` names the player when the host sends a card
+  for them. Action cards take `sResult1` in host updates (a "Result:" line).
+  `ChatCardsManager.registerCardMenuItem` adds an entry to the action
+  card's right-click radial menu (`fAvailable(tData)` per client, `fRun`);
+  PF2's Hero Point reroll uses it.
 - **`scripts/chatcards_5e.lua`** (`ChatCards5E`) — the 5E adapter, and the
   template for adapters to other systems. Gates itself on
   `ChatCardsManager.isRuleset("5E")` — the action-manager globals it hooks
@@ -107,22 +129,29 @@ commits, commit messages prefixed with the branch name).
 - **`scripts/chatcard_applied.lua`** (`chatcard_applied`) — damage or
   healing applied to an actor, for adapters that parse the apply message
   themselves: a rich sentence (target linked, amount bold), note lines
-  under it and up to four chips, plus an optional action button on a row
-  of its own, flush right — a card action the adapter registered
-  (`ChatCardsManager.registerCardAction`, `{ sLabel, fAvailable, fRun,
-  sDoneLabel, fDone }`; `fAvailable` and `fDone` run on every client, so
-  they decide who sees it). Once pressed, or where `fDone` says it was
-  already taken, the button gives way to `sDoneLabel` as a plain italic
-  note. Built locally from `{ sTarget, sVerb, sAmount, sOf, sNotes, sTags,
-  sAction }` by the adapter's message formatter. The button is the
-  `cc_card_button` template over the themed `cc_card_button` frame
-  (`Design/gen_card_button.py` for parchment; the dark and terminal
-  generators derive theirs), deliberately unlike the tag pills.
+  under it and up to four chips, then up to three rows of card actions,
+  left-aligned under the chips — card actions the adapter registered
+  (`ChatCardsManager.registerCardAction`, `{ sLabel | fLabel, sIcon |
+  fIcon, fAvailable, fRun, sDoneLabel, fDone }`; `fAvailable` and `fDone`
+  run on every client, so they decide who sees it). Each action is drawn
+  like a power card's action row (the `cc_card_button` template): its
+  icon (`sIcon`, one of CoreRPG's row icons — `button_action_attack`,
+  `_damage`, `_heal`, `_save`, `_effect`, `button_roll`, the default), then
+  its label in bold; the label tints on hover. Once pressed, or where
+  `fDone` says it was already taken, it keeps the icon and shows the
+  outcome (`sDoneLabel`, or what `fRun` returned) in the muted secondary
+  colour, or the style's colour, with a check mark unless the style is
+  "negative". A card on art the theme doesn't cover (Daggerheart's hope
+  and fear cards) gives the rows its own font and colours through
+  `window.getCardButtonStyle()` (`{ sFont, sColor, sHoverColor }`). Built
+  locally from `{ sTarget, sVerb, sAmount, sOf, sNotes, sTags, sAction }`
+  by the adapter's message formatter, or from an apply banner whose
+  `fFormat` returns that table instead of a sentence.
   Roll cards (`chatcard_action`) take actions too: the adapter's roll
   card builder sets `tExtra.tActions` (specs in play order, `"id"` or
   `"id:arg"`), `sendRollCard` sends them as `sActions` and mints an
-  `sCardId`, and up to two buttons sit under the chips, flush right
-  against the result box, the last one rightmost. A button waits, unshown,
+  `sCardId`, and up to two actions sit under the chips, left-aligned, in
+  play order. A button waits, unshown,
   while an earlier action still waits for its press. `fRun` may return
   the outcome at once (`sDone, sStyle`); otherwise the pressing client
   shows `sPendingLabel` until `ChatCardsManager.sendCardActionDone(sCardId,
@@ -139,6 +168,20 @@ commits, commit messages prefixed with the branch name).
   `ChatCardsManager.setTextTranslator(fn(sText) -> sText or nil)`; the
   cards read them through `ChatCardsManager.text(s)`. Details:
   [Docs/Mothership.md](Docs/Mothership.md).
+- **`scripts/chatcards_pf2.lua`** (`ChatCardsPF2`) — the Pathfinder 2E
+  adapter: a roll card builder over the generic cards (degrees of success
+  read from the resolved roll and its messages), damage/heal cards from
+  the result handlers, applied/turn/hero-point/effect formatters. Saves and
+  skill actions are resolved on the host against a DC only it knows: the
+  roller's card carries an id the host rewrites with
+  `ChatCardsManager.sendCardFieldsUpdate` (sOutcome, sLine1, sLine2, sMods
+  replaced; sAddTags appended); updates that outrun their card wait for
+  it. Spell cards go through the core's power card with PF2's own row
+  mechanics (`ChatCardsCore.setPowerActionHandler`, since PF2 spells do not
+  use `PowerActionManagerCore`) and description
+  (`setPowerDescriptionBuilder`); the save-vs row marker rides
+  `castsave`/`spellsave` descs (`ChatCardsManager.registerDescMarkTypes`).
+  Details: [Docs/Pathfinder2.md](Docs/Pathfinder2.md).
 - **Action-row results** — rolls made from a power card's rows report back
   into that card, on every client. Power cards carry a `sCardId` minted by
   the sender; each client files its copy in `ChatCardsManager`'s id

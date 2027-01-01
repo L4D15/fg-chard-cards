@@ -40,6 +40,13 @@ function onInit()
 				{ sSubRoll = "save", sLabel = "Save" },
 			};
 		end
+		-- Current 5E data keeps the attack and the save as actions of
+		-- their own (the cast only announces).
+		if sType == "attack" then
+			return { { sLabel = "Attack" } };
+		elseif sType == "powersave" then
+			return { { sLabel = "Save" } };
+		end
 	end);
 
 	-- 5E's message vocabulary, for the manager's chat classification: roll
@@ -50,10 +57,12 @@ function onInit()
 	});
 	ChatCardsManager.registerRedundantApplies({ "Concentration", "System Shock" });
 	ChatCardsManager.registerApplyBanners({
-		["Temporary hit points"] = { sVerb = "gains", sUnit = "temporary hit points" },
-		["Fast healing"] = { sVerb = "recovers", sUnit = "hit points" },
-		Regeneration = { sVerb = "recovers", sUnit = "hit points" },
-		Recovery = { sVerb = "recovers", sUnit = "hit points" },
+		Damage = { sVerb = "takes", sUnit = "damage", fFormat = formatApplied },
+		Heal = { sVerb = "recovers", sUnit = "hit points", fFormat = formatApplied },
+		["Temporary hit points"] = { sVerb = "gains", sUnit = "temporary hit points", fFormat = formatApplied },
+		["Fast healing"] = { sVerb = "recovers", sUnit = "hit points", fFormat = formatApplied },
+		Regeneration = { sVerb = "recovers", sUnit = "hit points", fFormat = formatApplied },
+		Recovery = { sVerb = "recovers", sUnit = "hit points", fFormat = formatApplied },
 	});
 
 	if ActionAttack and ActionAttack.onAttackResolve then
@@ -104,6 +113,9 @@ function onInit()
 	ChatCardsManager.registerTagProvider("heal", getHealTags);
 	-- Saves, checks and skills roll with advantage too
 	ChatCardsManager.registerTagProvider("roll", getAdvantageTags);
+	-- Effects in plain words on the effect cards and the power card rows.
+	ChatCardsManager.setEffectDescriber(describeEffect);
+	ChatCardsCore.setPowerActionHandler({ getText = getRowText });
 end
 
 --
@@ -152,15 +164,329 @@ function onQueueEntryToAction(rActor, tTargets, tActionQueueEntry, ...)
 end
 
 --
+--	APPLIED DAMAGE AND HEALING
+--
+
+-- The ruleset's apply message lists why the amount is what it is, one
+-- bracket per reason: "[Damage (M)] Rapier [3]\r[Elara]\r-> [Goblin]\r
+-- [HALF ON SAVE]\r[STATUS: Wounded]". These become the card's chips (what
+-- to spot at a glance) and note lines (the rest, in words).
+local _tAppliedChips = {
+	["RESISTED"] = { sText = "Resisted", sStyle = "positive" },
+	["PARTIALLY RESISTED"] = { sText = "Partly resisted", sStyle = "positive" },
+	["VULNERABLE"] = { sText = "Vulnerable", sStyle = "negative" },
+	["EVADED"] = { sText = "Evaded", sStyle = "positive" },
+	["HALF ON SAVE"] = { sText = "Half (saved)" },
+	["HALF ON FAIL"] = { sText = "Half (failed save)" },
+	["HALF ON MISS"] = { sText = "Half (missed)" },
+	["HALF"] = { sText = "Half" },
+	["MAX"] = { sText = "Maximized" },
+	["INSTANT DEATH"] = { sText = "Instant death", sStyle = "negative" },
+};
+
+local _tStatusStyles = {
+	Dying = "negative", Dead = "negative", Unconscious = "negative", Stable = "positive",
+};
+
+local _tAppliedNotes = {
+	{ "^TEMP ABSORBED: (%d+)$", "%s absorbed by temporary hit points" },
+	{ "^REDUCED: (%d+)$", "Reduced by %s" },
+	{ "^ABSORBED: (.+)$", "Absorbs %s damage (heals instead)" },
+	{ "^DAMAGE EXCEEDS HIT POINTS BY (%d+)$", "%s more than their remaining hit points" },
+};
+
+-- "**Goblin Minion** takes **3 damage**." with the reasons under it.
+function formatApplied(sText, sTarget, nValue)
+	local sHead = sText:match("^%[([^%]]+)%]") or "";
+	sHead = StringManager.trim(sHead:gsub("%s*#%d+", ""):gsub("%s*%b()", ""));
+	local tPhrase = ({
+		Damage = { "takes", "damage" },
+		Heal = { "recovers", "hit points" },
+		["Temporary hit points"] = { "gains", "temporary hit points" },
+	})[sHead] or { "recovers", "hit points" };
+	local sVerb, sUnit = tPhrase[1], tPhrase[2];
+
+	local tTags, tLines = {}, {};
+	-- Healing past full: the message's amount is what landed; the excess
+	-- comes apart, and the card shows it as "out of" the whole roll.
+	local nLanded = nValue;
+	local nRolled = nValue;
+	local sAfter = sText:match("%->%s*%b[](.*)$") or "";
+	for sToken in sAfter:gmatch("%[([^%]]+)%]") do
+		local sExcess = sToken:match("^HEAL EXCEEDS WOUNDS BY (%d+)$");
+		local sStatus = sToken:match("^" .. Interface.getString("combat_tag_status") .. ": (.+)$");
+		if sToken == "NOT WOUNDED" then
+			nLanded = 0;
+			table.insert(tLines, "Already at full hit points.");
+		elseif sExcess and nValue then
+			nRolled = nValue + tonumber(sExcess);
+		elseif sStatus then
+			table.insert(tTags, 1, { sText = sStatus, sStyle = _tStatusStyles[sStatus] });
+		elseif _tAppliedChips[sToken] then
+			table.insert(tTags, _tAppliedChips[sToken]);
+		else
+			for _, tNote in ipairs(_tAppliedNotes) do
+				local sValue = sToken:match(tNote[1]);
+				if sValue then
+					table.insert(tLines, string.format(tNote[2], sValue:lower()) .. ".");
+					break;
+				end
+			end
+		end
+	end
+	while #tTags > 4 do
+		table.insert(tLines, table.remove(tTags).sText .. ".");
+	end
+
+	local tCard = { sTarget = sTarget, sVerb = sVerb, sAmount = "", sOf = "" };
+	if not nValue then
+		-- The players' short copy: no amount.
+		tCard.sVerb = sVerb .. " " .. sUnit;
+	elseif nLanded == 0 then
+		tCard.sAmount = "no " .. sUnit;
+	else
+		tCard.sAmount = nLanded .. " " .. sUnit;
+		if nLanded < nRolled then
+			tCard.sOf = "out of " .. nRolled;
+		end
+	end
+	tCard.sNotes = table.concat(tLines, "\n");
+	tCard.sTags = ChatCardsManager.encodeTags(tTags);
+	return tCard;
+end
+
+--
+--	EFFECTS IN PLAIN WORDS
+--
+
+-- The conditions (DataCommon.conditions), in short.
+local _tConditionMeanings = {
+	blinded = "can't see; attacks against them have advantage, theirs disadvantage",
+	charmed = "can't attack the charmer, who has advantage on social checks against them",
+	deafened = "can't hear",
+	frightened = "disadvantage on checks and attacks while the source is in sight; can't move closer to it",
+	grappled = "speed 0",
+	incapacitated = "can't take actions or reactions",
+	invisible = "can't be seen; attacks against them have disadvantage, theirs advantage",
+	paralyzed = "incapacitated, can't move or speak; fails Strength and Dexterity saves; hits within 5 ft are critical",
+	petrified = "turned to stone: incapacitated, resistant to all damage",
+	poisoned = "disadvantage on attack rolls and ability checks",
+	prone = "can only crawl; attacks within 5 ft have advantage against them, from farther disadvantage",
+	restrained = "speed 0; attacks against them have advantage, theirs disadvantage; disadvantage on Dexterity saves",
+	stunned = "incapacitated, can't move; fails Strength and Dexterity saves; attacks against them have advantage",
+	unconscious = "incapacitated, drops what they hold and falls prone; hits within 5 ft are critical",
+};
+
+local _tFlagTags = {
+	ADVATK = "advantage on attack rolls",
+	DISATK = "disadvantage on attack rolls",
+	GRANTADVATK = "attacks against them have advantage",
+	GRANTDISATK = "attacks against them have disadvantage",
+	ADVCHK = "advantage on ability checks",
+	DISCHK = "disadvantage on ability checks",
+	ADVSKILL = "advantage on skill checks",
+	DISSKILL = "disadvantage on skill checks",
+	ADVSAV = "advantage on saving throws",
+	DISSAV = "disadvantage on saving throws",
+	ADVINIT = "advantage on initiative",
+	DISINIT = "disadvantage on initiative",
+	ADVDEATH = "advantage on death saves",
+	DISDEATH = "disadvantage on death saves",
+	AUTOPASS = "automatically succeeds on saving throws",
+	AUTOFAIL = "automatically fails saving throws",
+};
+
+local _tBonusTags = {
+	AC = "AC", ATK = "attack rolls", DMG = "damage", HEAL = "healing",
+	SAVE = "saving throws", CHECK = "ability checks", SKILL = "skill checks",
+	INIT = "initiative",
+};
+
+-- One rules clause in words, or nil when it isn't one we know. Trailing
+-- qualifiers (ATK: 2 melee, ADVSAV: wisdom) go in parentheses.
+function describeEffectTag(sTag, sRest)
+	local function qualified(sText, sQualifiers)
+		sQualifiers = StringManager.trim((sQualifiers or ""):gsub(",", ", "));
+		if sQualifiers ~= "" then
+			return sText .. " (" .. sQualifiers:lower() .. ")";
+		end
+		return sText;
+	end
+	if _tFlagTags[sTag] then
+		return qualified(_tFlagTags[sTag], sRest);
+	end
+	if _tBonusTags[sTag] then
+		local sAmount, sQualifiers = sRest:match("^([%+%-]?%d*d?%d+)%s*(.*)$");
+		if sAmount then
+			if sAmount:match("^[%+%-]?%d+$") then
+				sAmount = string.format("%+d", tonumber(sAmount));
+			elseif not sAmount:match("^[%+%-]") then
+				sAmount = "+" .. sAmount;
+			end
+			return qualified(sAmount .. " " .. _tBonusTags[sTag], sQualifiers);
+		end
+		return nil;
+	end
+	if sRest == "" then
+		return nil;
+	end
+	local sTypes = sRest:lower():gsub("%s*,%s*", ", ");
+	if sTag == "RESIST" then
+		return "resistance to " .. sTypes .. " damage";
+	elseif sTag == "IMMUNE" then
+		return "immune to " .. sTypes;
+	elseif sTag == "VULN" then
+		return "vulnerable to " .. sTypes .. " damage";
+	elseif sTag == "REGEN" then
+		return "regains " .. sRest .. " hit points each round";
+	elseif sTag == "DMGO" then
+		return "takes " .. sTypes .. " damage each round";
+	end
+	return nil;
+end
+
+-- Splits an effect into its name, conditions and rules words. bUnknown when
+-- any clause is neither (conditional IF/IFT clauses, custom tags...).
+local function parseEffect(sEffect)
+	local t = { tConditions = {}, tWords = {}, bUnknown = false };
+	local nClause = 0;
+	for sClause in (sEffect .. ";"):gmatch("([^;]*);") do
+		sClause = StringManager.trim(sClause);
+		if sClause ~= "" then
+			nClause = nClause + 1;
+			local sKey = sClause:lower();
+			if _tConditionMeanings[sKey] then
+				table.insert(t.tConditions, StringManager.capitalize(sKey));
+			else
+				local sTag, sRest = sClause:match("^(%u+)%s*:%s*(.-)%s*$");
+				if not sTag then
+					sTag, sRest = sClause:match("^(%u+)$"), "";
+				end
+				local sWords = sTag and describeEffectTag(sTag, sRest or "");
+				if sWords then
+					table.insert(t.tWords, sWords);
+				elseif (nClause == 1) and not sClause:find(":", 1, true) then
+					t.sName = sClause;
+				else
+					t.bUnknown = true;
+				end
+			end
+		end
+	end
+	return t;
+end
+
+local function sentence(s)
+	return s:sub(1, 1):upper() .. s:sub(2) .. ".";
+end
+
+-- The effect cards' name and rules line: "Bless" / "+1d4 attack rolls,
+-- +1d4 saving throws.", "Poisoned" / "Disadvantage on attack rolls and
+-- ability checks." An effect with anything we can't read keeps its name
+-- (or its full text).
+function describeEffect(sEffect, bNameOnly)
+	sEffect = StringManager.trim((sEffect or ""):gsub("%*$", ""));
+	if sEffect == "" then
+		return nil;
+	end
+	local t = parseEffect(sEffect);
+	if t.bUnknown then
+		return t.sName or sEffect, "";
+	end
+	local sName = t.sName;
+	if not sName then
+		if #t.tConditions > 0 then
+			sName = table.concat(t.tConditions, ", ");
+		elseif #t.tWords > 0 then
+			local sWords = table.concat(t.tWords, "; ");
+			sName = sWords:sub(1, 1):upper() .. sWords:sub(2);
+		else
+			return sEffect, "";
+		end
+	end
+	if bNameOnly then
+		return sName, "";
+	end
+	local tLines = {};
+	local bLabels = (#t.tConditions > 1) or (#t.tWords > 0) or (t.sName ~= nil);
+	for _, sCondition in ipairs(t.tConditions) do
+		local sMeaning = _tConditionMeanings[sCondition:lower()];
+		table.insert(tLines, bLabels and (sCondition .. ": " .. sMeaning .. ".") or sentence(sMeaning));
+	end
+	if #t.tWords > 0 then
+		table.insert(tLines, sentence(table.concat(t.tWords, ", ")));
+	end
+	return sName, table.concat(tLines, "\n");
+end
+
+-- One line for a power card row: "Bless: +1d4 attack rolls, +1d4 saving
+-- throws", "+3 AC". Unknown clauses: the text as written.
+function summarizeEffect(sEffect)
+	local t = parseEffect(sEffect or "");
+	if t.bUnknown then
+		return sEffect;
+	end
+	local tParts = {};
+	for _, s in ipairs(t.tConditions) do
+		table.insert(tParts, s);
+	end
+	for _, s in ipairs(t.tWords) do
+		table.insert(tParts, s);
+	end
+	local sText = table.concat(tParts, ", ");
+	if t.sName then
+		sText = (sText ~= "") and (t.sName .. ": " .. sText) or t.sName;
+	end
+	return (sText ~= "") and sText or sEffect;
+end
+
+-- Power card row texts: the sheet's, minus its shorthand. Effects in
+-- words with their duration ("+3 AC (8 hours)"); heals and damage without
+-- the bracket tags ("1d10+1 temporary HP on self").
+local _tDurationUnits = { minute = "minute", hour = "hour", day = "day" };
+
+function getRowText(nodeAction, tData)
+	local sDefault = PowerActionManagerCore.getActionText(nodeAction, tData) or "";
+	local sType = DB.getValue(nodeAction, "type", "");
+	if sType == "effect" then
+		local sLabel = DB.getValue(nodeAction, "label", "");
+		if sLabel == "" then
+			return sDefault;
+		end
+		local sText = summarizeEffect(sLabel);
+		local nDuration = DB.getValue(nodeAction, "durmod", 0);
+		if nDuration > 0 then
+			local sUnit = _tDurationUnits[DB.getValue(nodeAction, "durunit", "")] or "round";
+			sText = string.format("%s (%d %s%s)", sText, nDuration, sUnit, (nDuration == 1) and "" or "s");
+		end
+		if DB.getValue(nodeAction, "targeting", "") == "self" then
+			sText = sText .. " on self";
+		end
+		return sText;
+	elseif (sType == "heal") or (sType == "damage") then
+		local bSelf = sDefault:find("[SELF]", 1, true) ~= nil;
+		local bTemp = sDefault:find("[TEMP]", 1, true) ~= nil;
+		local sText = StringManager.trim(sDefault:gsub("%s*%[SELF%]", ""):gsub("%s*%[TEMP%]", ""));
+		if bTemp then
+			sText = sText .. " temporary HP";
+		end
+		if bSelf then
+			sText = sText .. " on self";
+		end
+		return sText;
+	end
+	return sDefault;
+end
+
+--
 --	TAGS
 --
 
 -- tContext: { rSource, rTarget, rRoll, sLabel }
+-- No pill repeats what the card already says: the title names the roll
+-- (Ranged Attack, Damage) and the outcome a critical.
 function getAttackTags(t)
-	local tTags = { { sText = "Attack", sStyle = "negative" } };
-	if t.rRoll and t.rRoll.sResult == "crit" then
-		table.insert(tTags, { sText = "Critical!" });
-	end
+	local tTags = {};
 	-- Advantage before the weapon properties: slots fill in order, and a
 	-- weapon with many properties would otherwise push it off the row.
 	for _, tTag in ipairs(getAdvantageTags(t)) do
@@ -173,7 +499,7 @@ function getAttackTags(t)
 end
 
 function getDamageTags(t)
-	local tTags = { { sText = "Damage", sStyle = "negative" } };
+	local tTags = {};
 	local sDmgType = ((t.rRoll or {}).sDesc or ""):match("%[TYPE: (%a+)");
 	if sDmgType then
 		table.insert(tTags, { sText = StringManager.capitalize(sDmgType) });
@@ -184,9 +510,9 @@ function getDamageTags(t)
 	return tTags;
 end
 
+-- The title already says Healing or Temporary HP.
 function getHealTags(t)
-	local bTemp = (((t.rRoll or {}).healtype or "") == "temp");
-	return { { sText = bTemp and "Temporary HP" or "Healing", sStyle = "positive" } };
+	return {};
 end
 
 -- Advantage / disadvantage. The roll flags survive to resolve time, and the
@@ -281,12 +607,11 @@ function onAttackResolve(rSource, rTarget, rRoll, rMessage)
 	ChatCardsManager.sendCardOOB(tCard, bSecret);
 
 	-- Report into the power card's Attack row when the roll came from one:
-	-- one entry per target, coloured by outcome (neutral without a target).
+	-- one entry per target, coloured by outcome (neutral without a target);
+	-- "Crit" on either critical, the colour telling hit from miss (as PF2).
 	local sEntry = tostring(rRoll.nTotal or 0);
-	if rRoll.sResult == "crit" then
+	if (rRoll.sResult == "crit") or (rRoll.sResult == "fumble") then
 		sEntry = sEntry .. " Crit";
-	elseif rRoll.sResult == "fumble" then
-		sEntry = sEntry .. " Fumble";
 	end
 	ChatCardsManager.sendActionResult(rRoll, "add", sEntry, outcomeStyle(rRoll.sResult));
 end
@@ -634,15 +959,17 @@ function rangeWord(sRange)
 	return "";
 end
 
+-- The attack's outcome in the game's words (the card tints "Hit" and
+-- "Critical ..." green, "... Miss" red).
 function outcomeText(sResult)
 	if sResult == "hit" then
-		return "Success";
+		return "Hit";
 	elseif sResult == "miss" then
-		return "Failure";
+		return "Miss";
 	elseif sResult == "crit" then
-		return "Critical!";
+		return "Critical Hit";
 	elseif sResult == "fumble" then
-		return "Fumble";
+		return "Critical Miss";
 	end
 	return "";
 end

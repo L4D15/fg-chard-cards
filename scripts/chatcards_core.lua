@@ -60,8 +60,29 @@ end
 -- compound cast into Attack and Save rows; Daggerheart reads the action
 -- node's own subroll/resource fields). A builder returns a list of
 -- { sSubRoll, sLabel } — sSubRoll rides into the PowerActionManagerCore
--- handlers — or nil to fall back to the default.
+-- handlers — or nil to fall back to the default. A row may also carry
+-- sGroup (a key of the registered row groups, below) and bFooter (kept
+-- after the groups, like PF2's Apply All Actions).
 local _fPowerRowBuilder = nil;
+
+-- Power-card row groups: rows that only apply on some result of a roll on
+-- the same card (PF2's degrees of success). The adapter registers its
+-- categories as tGroups[sKey] = { sLabel, sStyle, nOrder, tMatch }: sStyle
+-- tints the header (positive / negative / neutral), nOrder sorts the
+-- sections, and tMatch is the set of outcome categories the group applies
+-- on (a single degree matches itself; a range like "Success or better"
+-- lists several). Roll builders report the category each target got with
+-- their result entry (ChatCardsManager.sendActionResult's tOutcome); the
+-- card then marks the matching sections and folds the rest.
+local _tPowerRowGroups = {};
+
+function setPowerRowGroups(tGroups)
+	_tPowerRowGroups = tGroups or {};
+end
+
+function getPowerRowGroup(sGroup)
+	return _tPowerRowGroups[sGroup or ""];
+end
 
 function setPowerRowBuilder(fn)
 	_fPowerRowBuilder = fn;
@@ -78,6 +99,57 @@ function getPowerActionRows(nodeAction, sType)
 		return { { sLabel = StringManager.capitalize(sType) } };
 	end
 	return {};
+end
+
+-- Power-card row mechanics: the icon, text and tooltip a row shows and the
+-- roll its button makes. CoreRPG's PowerActionManagerCore by default (5E,
+-- Daggerheart); a system with its own action plumbing (PFRPG2's
+-- SpellManager) registers a table of the same four functions, each taking
+-- (nodeAction, tData) — perform takes (draginfo, nodeAction, tData). A
+-- missing function falls back to the default.
+local _tPowerActionHandler = nil;
+
+function setPowerActionHandler(t)
+	_tPowerActionHandler = t;
+end
+
+local function getHandler(sName)
+	if _tPowerActionHandler and _tPowerActionHandler[sName] then
+		return _tPowerActionHandler[sName];
+	end
+	return nil;
+end
+
+function getPowerActionIcon(nodeAction, tData)
+	local fn = getHandler("getIcon");
+	if fn then
+		return fn(nodeAction, tData);
+	end
+	return PowerActionManagerCore.getActionButtonIcons(nodeAction, tData);
+end
+
+function getPowerActionText(nodeAction, tData)
+	local fn = getHandler("getText");
+	if fn then
+		return fn(nodeAction, tData);
+	end
+	return PowerActionManagerCore.getActionText(nodeAction, tData);
+end
+
+function getPowerActionTooltip(nodeAction, tData)
+	local fn = getHandler("getTooltip");
+	if fn then
+		return fn(nodeAction, tData);
+	end
+	return PowerActionManagerCore.getActionTooltip(nodeAction, tData);
+end
+
+function performPowerAction(draginfo, nodeAction, tData)
+	local fn = getHandler("perform");
+	if fn then
+		return fn(draginfo, nodeAction, tData);
+	end
+	return PowerActionManagerCore.performAction(draginfo, nodeAction, tData);
 end
 
 function onInit()
@@ -149,21 +221,34 @@ local function recordResolveMessage(msg)
 	end
 end
 
+-- A frame marked bSwallow records its messages without sending them: the
+-- card already says what they would (see onResolveAction).
+local function isSwallowing()
+	local tFrame = _tResolveFrames[#_tResolveFrames];
+	return tFrame and tFrame.bSwallow;
+end
+
 function onResolveDeliver(msg, ...)
 	recordResolveMessage(msg);
+	if isSwallowing() then
+		return;
+	end
 	return _fResolveDeliver(msg, ...);
 end
 
 function onResolveAdd(msg, ...)
 	recordResolveMessage(msg);
+	if isSwallowing() then
+		return;
+	end
 	return _fResolveAdd(msg, ...);
 end
 
 -- Runs the original resolve with the recorder in place and returns what it
 -- recorded. The table capture (onTableRoll) installs its own interceptors
 -- INSIDE this one and restores them to the recorder, so the two nest.
-local function resolveRecording(rSource, rTarget, rRoll)
-	local tFrame = {};
+local function resolveRecording(rSource, rTarget, rRoll, bSwallow)
+	local tFrame = { bSwallow = bSwallow };
 	table.insert(_tResolveFrames, tFrame);
 	if #_tResolveFrames == 1 then
 		_fResolveDeliver = Comm.deliverChatMessage;
@@ -186,14 +271,22 @@ local function resolveRecording(rSource, rTarget, rRoll)
 end
 
 function onResolveAction(rSource, rTarget, rRoll)
-	local tMessages = resolveRecording(rSource, rTarget, rRoll);
+	-- Effects apply through a diceless roll. Without a target nothing is
+	-- applied: the ruleset posts the effect for dragging onto a token
+	-- ("[EFFECT] AC: 3 [UNITS HR]"). From a power card row that raw line
+	-- is dropped (the row itself drags the same effect) and the row says
+	-- it went nowhere.
+	local bEffect = (rRoll.sType == "effect");
+	local bUntargetedRow = bEffect and not rTarget and (ChatCardsManager.getRollMark(rRoll) ~= nil);
+	local tMessages = resolveRecording(rSource, rTarget, rRoll, bUntargetedRow);
 
-	-- Effects apply through a diceless roll; a power card's Effect row
-	-- reports from its resolution, which covers the click (resolves
-	-- immediately) and a drag (resolves on drop — or never, if cancelled).
-	-- "set": applying to several targets resolves once per target.
-	-- Textless: a performed-only action shows just the success mark.
-	if rRoll.sType == "effect" then
+	-- A power card's Effect row reports from the resolution, which covers
+	-- the click (resolves immediately) and a drag (resolves on drop — or
+	-- never, if cancelled). "set": applying to several targets resolves
+	-- once per target. Textless: an applied effect shows just the mark.
+	if bUntargetedRow then
+		ChatCardsManager.sendActionResult(rRoll, "set", "No target", "negative");
+	elseif bEffect then
 		ChatCardsManager.sendActionResult(rRoll, "set", "", "positive");
 	end
 
@@ -262,13 +355,27 @@ end
 -- sheet button). sPowerClass names the windowclass the card's title link
 -- opens when the sender knows a better one than the adapter default
 -- (Daggerheart's sheet rows open a different class per node kind).
-function sendPowerCard(rActor, nodePower, bSecret, sPowerClass)
+-- How a system shows a power's stored name on the card (PFRPG2's NPC spells
+-- are stored in lower case).
+local _fPowerNameFormatter = nil;
+function setPowerNameFormatter(fn)
+	_fPowerNameFormatter = fn;
+end
+
+function sendPowerCard(rActor, nodePower, bSecret, sPowerClass, sTitleSuffix, sUser)
 	if not nodePower then
 		return false;
 	end
 	local sPowerName = StringManager.trim(DB.getValue(nodePower, "name", ""));
 	if sPowerName == "" then
 		return false;
+	end
+	if _fPowerNameFormatter then
+		sPowerName = _fPowerNameFormatter(sPowerName, nodePower) or sPowerName;
+	end
+	-- What the use cost, when the system says (PFRPG2's "1 Focus Point").
+	if (sTitleSuffix or "") ~= "" then
+		sPowerName = sPowerName .. " (" .. sTitleSuffix .. ")";
 	end
 
 	local tPortrait = ChatCardsManager.getActorPortrait(rActor);
@@ -284,7 +391,8 @@ function sendPowerCard(rActor, nodePower, bSecret, sPowerClass)
 		sActorNode = rActor and ActorManager.getCreatureNodeName(rActor) or "",
 		-- The header's player line, as on the roll cards: the card is sent
 		-- by the acting client.
-		sSub = Session.IsHost and "Gamemaster" or (Session.UserName or ""),
+		-- sUser names the player when the host sends the card for them.
+		sSub = sUser or (Session.IsHost and "Gamemaster" or (Session.UserName or "")),
 		sPower = sPowerName,
 		sDesc = getPowerDescription(nodePower),
 		-- For the card's action rows. A path, not data: each receiving
@@ -304,7 +412,29 @@ end
 -- NPC spells a plain "desc"; Daggerheart features a formattedtext "text".
 -- Formatting is flattened: paragraph breaks become line breaks and the
 -- remaining markup is stripped.
+local _fPowerDescriptionBuilder = nil;
+
+-- A system whose power records keep their text elsewhere (PFRPG2 spells:
+-- "effects", "heightened" and stat fields) composes it itself; the result
+-- goes through the same flattening.
+function setPowerDescriptionBuilder(fn)
+	_fPowerDescriptionBuilder = fn;
+end
+
+function flattenFormattedText(s)
+	s = (s or ""):gsub("</p>%s*<p>", "\r"):gsub("<br%s*/?>", "\r"):gsub("</?li>", "\r"):gsub("<[^>]->", "");
+	s = s:gsub("&amp;", "&"):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", "\""):gsub("&#39;", "'");
+	s = s:gsub("\r%s*\r+", "\r");
+	return StringManager.trim(s);
+end
+
 function getPowerDescription(nodePower)
+	if _fPowerDescriptionBuilder then
+		local sBuilt = _fPowerDescriptionBuilder(nodePower);
+		if sBuilt then
+			return flattenFormattedText(sBuilt);
+		end
+	end
 	local s = DB.getValue(nodePower, "description", "");
 	if s == "" then
 		s = DB.getValue(nodePower, "desc", "");

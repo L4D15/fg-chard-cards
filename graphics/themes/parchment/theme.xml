@@ -92,11 +92,11 @@
 	<!-- Roll-type label inside the result area: muted, sits on the card art -->
 	<font name="cc_headertitle">
 		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
-		<color value="#79756C" />
+		<color value="#574F42" />
 	</font>
 	<font name="cc_subtitle">
 		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
-		<color value="#8A7340" />
+		<color value="#6E5A2A" />
 	</font>
 	<font name="cc_body">
 		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="14" />
@@ -116,15 +116,15 @@
 	</font>
 	<font name="cc_success">
 		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
-		<color value="#2E7D32" />
+		<color value="#23692A" />
 	</font>
 	<font name="cc_failure">
 		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
-		<color value="#B22E2E" />
+		<color value="#A32626" />
 	</font>
 	<font name="cc_outcome">
 		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
-		<color value="#8A7340" />
+		<color value="#6E5A2A" />
 	</font>
 	<font name="cc_die">
 		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
@@ -145,16 +145,16 @@
 	     card's sentence: a muted mauve of its own, matching the effect card's
 	     art rather than the gold detail lines. -->
 	<font name="cc_effectlogic">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
-		<color value="#9E768D" />
+		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="13" />
+		<color value="#4E3449" />
 	</font>
 	<!-- The power card's "Show/Hide description" fold toggle: italic like the
 	     detail lines, in the muted grey of cc_headertitle so it pairs with
 	     the "Actions" header. The toggle's script tints it on hover, and
 	     restores the theme's headertitle colour. -->
 	<font name="cc_foldtoggle">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
-		<color value="#79756C" />
+		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="13" />
+		<color value="#574F42" />
 	</font>
 	<!-- Engine/system notices: muted italic, so announcements, errors and
 	     turn/effect chatter read as background noise next to the cards. -->
