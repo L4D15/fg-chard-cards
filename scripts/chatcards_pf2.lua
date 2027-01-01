@@ -95,6 +95,13 @@ function onInit()
 	ActionAttack.getRoll = onAttackGetRoll;
 	_fDamageGetRoll = ActionDamage.getRoll;
 	ActionDamage.getRoll = onDamageGetRoll;
+	ChatCardsManager.registerCardMenuItem("pf2_heroreroll", {
+		sLabel = "Reroll with a Hero Point",
+		sIcon = "heropoints",
+		nPosition = 3,
+		fAvailable = isHeroRerollAvailable,
+		fRun = heroReroll,
+	});
 	ChatCardsManager.registerCardAction(ACTION_APPLY_DYING, {
 		fLabel = getApplyDyingLabel,
 		fAvailable = isApplyDyingAvailable,
@@ -214,7 +221,12 @@ function buildRollCard(rSource, rTarget, rRoll, tMessages)
 		return {};
 	end
 	local tExtra = fBuild(rSource, rTarget, rRoll, tMessages) or {};
+	if (rRoll.sDesc or ""):match("%[HERO POINT%]") then
+		tExtra.tTags = tExtra.tTags or {};
+		table.insert(tExtra.tTags, 1, { sText = "Hero Point", sStyle = "positive" });
+	end
 	ChatCardsManager.fitTagsToRow(tExtra.tTags);
+	stashForReroll(rSource, rTarget, rRoll, tExtra);
 	-- A power card's Check row: the total (its degree is on the roll card,
 	-- decided on the host).
 	if _tCheckRowTypes[rRoll.sType or ""] then
@@ -1313,6 +1325,93 @@ function isAtZeroHP(rActor)
 end
 
 --
+--	HERO POINT REROLL (the card's radial menu)
+--
+
+-- A PC's check, kept on the client that rolled it (by its card id) so the
+-- card can throw it again: the roll as resolved, with its modifiers and
+-- target, which ActionsManager.roll throws without running the modifier
+-- handlers a second time.
+local _tRerollTypes = { attack = true, skill = true, save = true, vsdc = true, ability = true, init = true };
+local _tRerollStash = {};
+local _tRerollOrder = {};
+local MAX_REROLL_STASH = 50;
+
+function stashForReroll(rSource, rTarget, rRoll, tExtra)
+	if not (_tRerollTypes[rRoll.sType or ""] and rSource and ActorManager.isPC(rSource)) then
+		return;
+	end
+	if (tExtra.sCardId or "") == "" then
+		tExtra.sCardId = ChatCardsManager.nextCardId();
+	end
+	_tRerollStash[tExtra.sCardId] = {
+		rSource = rSource, rTarget = rTarget, rRoll = UtilityManager.copyDeep(rRoll),
+	};
+	table.insert(_tRerollOrder, tExtra.sCardId);
+	if #_tRerollOrder > MAX_REROLL_STASH then
+		_tRerollStash[table.remove(_tRerollOrder, 1)] = nil;
+	end
+end
+
+local function getHeroPoints(rActor)
+	local nodeChar = rActor and ActorManager.getCreatureNode(rActor);
+	return nodeChar and DB.getValue(nodeChar, "hero", 0) or 0, nodeChar;
+end
+
+function isHeroRerollAvailable(tData)
+	local tStash = _tRerollStash[tData.sCardId or ""];
+	if not tStash or tStash.bUsed then
+		return false;
+	end
+	-- Offered whatever the PC's Hero Points: the menu is built when the
+	-- card is drawn, and points change afterwards. The selection checks.
+	local _, nodeChar = getHeroPoints(tStash.rSource);
+	return nodeChar and (Session.IsHost or DB.isOwner(nodeChar)) or false;
+end
+
+-- Spends the point as the sheet does (its message, one point less) and
+-- throws the check again, fresh dice, same everything else.
+function heroReroll(tData)
+	local tStash = _tRerollStash[tData.sCardId or ""];
+	if not tStash or tStash.bUsed then
+		return;
+	end
+	local nHero, nodeChar = getHeroPoints(tStash.rSource);
+	if nHero <= 0 then
+		ChatCardsManager.addCard("chatcard_system", {
+			sText = ActorManager.getDisplayName(nodeChar) .. " has no Hero Points.",
+		});
+		return;
+	end
+	tStash.bUsed = true;
+	DB.setValue(nodeChar, "hero", "number", nHero - 1);
+	Comm.deliverChatMessage({
+		font = "msgfont", icon = "heropoints",
+		text = string.format("%s %s Hero Point", ActorManager.getDisplayName(nodeChar),
+			Interface.getString("char_text_using_heropoints")),
+	});
+
+	local rRoll = UtilityManager.copyDeep(tStash.rRoll);
+	local aDice = {};
+	for _, vDie in ipairs(rRoll.aDice or {}) do
+		local sType = (type(vDie) == "table") and vDie.type or vDie;
+		if sType and not ((type(vDie) == "table") and vDie.dropped) then
+			table.insert(aDice, sType);
+		end
+	end
+	rRoll.aDice = aDice;
+	rRoll.nTotal = nil;
+	rRoll.sResult = nil;
+	rRoll.sSaveResult = nil;
+	rRoll.nTarget = nil;
+	rRoll.sCCCardId = nil;
+	rRoll.sCCMark = nil;
+	rRoll.sDesc = (rRoll.sDesc or ""):gsub("%s*%[CCCARD [^%]]*%]", ""):gsub("%s*%[CCMARK [^%]]*%]", "")
+		.. " [HERO POINT]";
+	ActionsManager.roll(tStash.rSource, tStash.rTarget, rRoll);
+end
+
+--
 --	DYING AND RECOVERY BUTTONS
 --
 
@@ -1478,31 +1577,66 @@ end
 -- How a spell action becomes card rows: a cast splits into its Attack and
 -- Save halves (the sheet's cast button does both, plus the announcement;
 -- each row does one); the other types are one row each.
+APPLY_ALL_SUBROLL = "applyall";
+
 function getSpellActionRows(nodeAction, sType)
+	local tRows = {};
 	if sType == "cast" then
-		local tRows = {};
 		if DB.getValue(nodeAction, "atktype", "") ~= "" then
 			table.insert(tRows, { sSubRoll = "atk", sLabel = "Attack" });
 		end
 		if DB.getValue(nodeAction, "savetype", "") ~= "" then
 			table.insert(tRows, { sSubRoll = "save", sLabel = "Save" });
 		end
-		return tRows;
+	else
+		local tLabels = { damage = "Damage", heal = "Heal", effect = "Effect", skill = "Check" };
+		if tLabels[sType] then
+			table.insert(tRows, { sLabel = tLabels[sType] });
+		end
 	end
-	local tLabels = { damage = "Damage", heal = "Heal", effect = "Effect", skill = "Check" };
-	if tLabels[sType] then
-		return { { sLabel = tLabels[sType] } };
+	-- The sheet's Apply All Actions, after the last action: each target gets
+	-- the rows meant for the degree it rolled (the ruleset keeps it per
+	-- target from the last check or save of this power).
+	local nodePower = DB.getChild(nodeAction, "...");
+	if nodePower and (DB.getValue(nodePower, "showapplyallactions", 0) == 1) then
+		local tActions = UtilityManager.getNodeSortedChildren(nodePower, "actions");
+		if tActions[#tActions] == nodeAction then
+			table.insert(tRows, { sSubRoll = APPLY_ALL_SUBROLL, sLabel = "Apply" });
+		end
 	end
-	return {};
+	return tRows;
+end
+
+-- A power with Apply All Actions: an activity applies from its own node, a
+-- spell from its cast action.
+local function applyAllActions(draginfo, nodeAction)
+	local nodePower = DB.getChild(nodeAction, "...");
+	if not nodePower then
+		return;
+	end
+	if DB.getValue(nodePower, "effectsbenefits", "") ~= "" or not DB.getChild(nodePower, "effects") then
+		SpellManager.onSpellAction(draginfo, nodePower, "applyallactions");
+		return;
+	end
+	for _, nodeCast in ipairs(UtilityManager.getNodeSortedChildren(nodePower, "actions")) do
+		if DB.getValue(nodeCast, "type", "") == "cast" then
+			SpellManager.onSpellAction(draginfo, nodeCast, "alleffects");
+			return;
+		end
+	end
 end
 
 local _tSpellActionIcons = {
 	atk = "button_action_attack", save = "button_action_save",
 	damage = "button_action_damage", heal = "button_action_heal",
 	effect = "button_action_effect", skill = "button_roll",
+	applyall = "button_action_effect",
 };
 
 local function getSpellRowKind(nodeAction, tData)
+	if tData and (tData.sSubRoll == APPLY_ALL_SUBROLL) then
+		return APPLY_ALL_SUBROLL;
+	end
 	local sType = DB.getValue(nodeAction, "type", "");
 	if sType == "cast" then
 		return (tData and tData.sSubRoll) or "";
@@ -1525,6 +1659,9 @@ local _tResultStateLabels = {
 
 function getSpellActionText(nodeAction, tData)
 	local sKind = getSpellRowKind(nodeAction, tData);
+	if sKind == APPLY_ALL_SUBROLL then
+		return "By each target's result";
+	end
 	local bOK, sText = pcall(function()
 		if sKind == "atk" then
 			-- The sheet's own text is an abbreviation ("R Spell"); the
@@ -1579,6 +1716,10 @@ function getSpellActionTooltip(nodeAction, tData)
 end
 
 function performSpellAction(draginfo, nodeAction, tData)
+	if tData and (tData.sSubRoll == APPLY_ALL_SUBROLL) then
+		applyAllActions(draginfo, nodeAction);
+		return;
+	end
 	SpellManager.onSpellAction(draginfo, nodeAction, tData and tData.sSubRoll or nil);
 end
 

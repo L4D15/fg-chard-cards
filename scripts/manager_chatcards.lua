@@ -1231,6 +1231,32 @@ function sendCardActionDone(sCardId, sSpec, sText, sStyle, bSecret, tUsers)
 	}, bSecret, tUsers);
 end
 
+-- Card menu items: an entry in a card's right-click radial menu, for an
+-- action too rare to earn a button on every card (PF2's Hero Point
+-- reroll). By id:
+--   sLabel, sIcon, nPosition       the radial entry (positions 1-8)
+--   fAvailable(tData)              per client, when the card is drawn
+--   fRun(tData)                    the selection
+local _tCardMenuItems = {};
+
+function registerCardMenuItem(sId, tItem)
+	if ((sId or "") ~= "") and (type(tItem) == "table") then
+		_tCardMenuItems[sId] = tItem;
+	end
+end
+
+-- The items this client may use on a card, by radial position.
+function getCardMenuItems(tData)
+	local tItems = {};
+	for _, tItem in pairs(_tCardMenuItems) do
+		local bOK, bAvailable = pcall(tItem.fAvailable or function() return true; end, tData);
+		if bOK and bAvailable and tItem.nPosition and not tItems[tItem.nPosition] then
+			tItems[tItem.nPosition] = tItem;
+		end
+	end
+	return tItems;
+end
+
 -- System messages an adapter turns into cards itself, when they fit none
 -- of the tables above (Mothership's "Damage [16] -> [to X] [ARMOR
 -- DESTROYED]" opens with no bracketed label). fn(msg, sText) returns true

@@ -9,9 +9,9 @@ Living document for what ChatCards supports on the Pathfinder 2E ruleset
 **Status: phase 3 of 4 in progress.** Phase 1 (roll, damage, applied and
 notice cards) and phase 2 (spell and activity cards with action rows,
 activity result texts) are done and verified in FG. Phase 3 adds card
-buttons: Roll Damage on Strikes, Apply Dying and Roll Recovery Check are
-done; still to come are applying effects by degree, the PCRL save prompt
-and a Hero Point reroll in the card's radial menu. Phase 4 is polish. Card
+buttons: Roll Damage on Strikes, Apply Dying, Roll Recovery Check, Apply
+All Actions on power cards and the Hero Point reroll in the card's radial
+menu are done; the players-roll-their-saves prompt is still to come. Phase 4 is polish. Card
 buttons only offer an action to whoever may take it; nothing is applied
 on its own, even where the rules say it happens automatically.
 
@@ -49,7 +49,19 @@ owner of the character concerned); nothing is applied until it is pressed.
 | --- | --- | --- | --- |
 | Roll Damage / Roll Critical Damage | Strike card from a PC weapon | To the attacker's owner and the GM, on a Hit or Critical Hit, and also when the outcome is hidden from that client (SHRR), so the button does not give the result away | Rolls the weapon's damage the way its sheet button does. The card's outcome sets or clears the ruleset's crit state first, so the order the buttons are pressed in doesn't matter. The button becomes "Damage N" / "Critical damage N" on every copy of the card |
 | Apply Dying N | Applied damage card of a PC at 0 HP | To the PC's owner and the GM, while `hp.dying` is 0 | Sets `hp.dying` to 1 (2 when the damage was critical) plus the PC's Wounded value, and adds Unconscious. The ruleset leaves this to the table |
+| Apply (power card row: "By each target's result") | Spell or activity card, when the record has the sheet's Apply All Actions option | To whoever gets the card's rows | The ruleset's Apply All Actions (`SpellManager.onSpellAction` with `applyallactions` for an activity, `alleffects` on a spell's cast action): each target gets the Effect / Heal / Damage rows meant for the degree it rolled on the last check or save of that power |
 | Roll Recovery Check | A card under the turn card when the active PC is dying ("Dalia is Dying 1. Recovery check: flat DC 11") | To the PC's owner and the GM | The ruleset's recovery check (`ActionRecovery.performRoll`), which updates Dying/Wounded itself |
+
+**Hero Point reroll** lives in the card's right-click menu ("Reroll with a
+Hero Point"), not on a button, to keep the cards quiet. Offered on a PC's
+attack, skill, save, skill-action, ability and initiative cards, on the
+client that rolled them (it keeps the resolved roll, the last 50), to the
+owner or the GM while the PC has Hero Points, once per card. It spends the
+point as the sheet does (its own message, one point less) and throws the
+same roll again through `ActionsManager.roll`: fresh dice, the same
+modifiers and target, without running the modifier handlers twice. The new
+card carries a "Hero Point" pill; the rules' "take the new result" is the
+table's to honour.
 
 Wiring: `CharManager.getWeaponAttackRollStructures` (wrap) tags the attack
 action with its weapon's path; `ActionAttack.getRoll` (wrap) copies it to

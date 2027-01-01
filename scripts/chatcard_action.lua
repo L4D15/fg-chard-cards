@@ -102,6 +102,28 @@ function setData(t)
 	_nResultsHeight = 0;
 	_nRenderedWidth = nil;
 	renderSentence();
+	refreshMenu();
+end
+
+-- Radial menu entries adapters registered (ChatCardsManager.registerCardMenuItem).
+local _tMenuItems = {};
+function refreshMenu()
+	resetMenuItems();
+	_tMenuItems = ChatCardsManager.getCardMenuItems(_tData or {});
+	for nPosition, tItem in pairs(_tMenuItems) do
+		registerMenuItem(ChatCardsManager.text(tItem.sLabel or ""), tItem.sIcon or "", nPosition);
+	end
+end
+
+function onMenuSelection(nSelection)
+	local tItem = _tMenuItems[nSelection];
+	if tItem and tItem.fRun then
+		local bOK, sError = pcall(tItem.fRun, _tData or {});
+		if not bOK then
+			Debug.console("ChatCards card menu: ", sError);
+		end
+		refreshMenu();
+	end
 end
 
 --

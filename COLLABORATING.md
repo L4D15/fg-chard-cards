@@ -98,6 +98,9 @@ commits, commit messages prefixed with the branch name).
   own fields), `setPowerNameFormatter` (how a stored power name shows).
   `sendPowerCard`'s `sUser` names the player when the host sends a card
   for them. Action cards take `sResult1` in host updates (a "Result:" line).
+  `ChatCardsManager.registerCardMenuItem` adds an entry to the action
+  card's right-click radial menu (`fAvailable(tData)` per client, `fRun`);
+  PF2's Hero Point reroll uses it.
 - **`scripts/chatcards_5e.lua`** (`ChatCards5E`) — the 5E adapter, and the
   template for adapters to other systems. Gates itself on
   `ChatCardsManager.isRuleset("5E")` — the action-manager globals it hooks
