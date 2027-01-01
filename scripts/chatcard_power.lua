@@ -146,7 +146,7 @@ function buildActionRows(sPowerNode)
 	_tRows = {};
 	local nodePower = (sPowerNode ~= "") and DB.findNode(sPowerNode) or nil;
 	if nodePower and (Session.IsHost or DB.isOwner(nodePower)) then
-		for _, nodeAction in ipairs(UtilityManager.getNodeSortedChildren(nodePower, "actions")) do
+		for _, nodeAction in ipairs(getSortedActions(nodePower)) do
 			local sType = DB.getValue(nodeAction, "type", "");
 			for _, tSpec in ipairs(ChatCardsCore.getPowerActionRows(nodeAction, sType)) do
 				addActionRow(nodeAction, tSpec);
@@ -161,6 +161,25 @@ function relayoutActionRows()
 	local nHeight = layoutLines();
 	actionbar.setAnchoredHeight((nHeight > 0) and (nHeight + 2) or 0);
 	renderActionRows();
+end
+
+-- The power's actions in the sheet's order: by their "order" field, then
+-- by node name (getNodeSortedChildren alone sorts by name, which puts an
+-- action added later after the damage it precedes on the sheet).
+function getSortedActions(nodePower)
+	local tActions = UtilityManager.getNodeSortedChildren(nodePower, "actions");
+	local tIndex = {};
+	for i, nodeAction in ipairs(tActions) do
+		tIndex[nodeAction] = i;
+	end
+	table.sort(tActions, function(a, b)
+		local nA, nB = DB.getValue(a, "order", 0), DB.getValue(b, "order", 0);
+		if nA ~= nB then
+			return nA < nB;
+		end
+		return tIndex[a] < tIndex[b];
+	end);
+	return tActions;
 end
 
 -- A cast sub-roll the action does not define has no text (a save-only spell

@@ -1509,6 +1509,33 @@ function describeEffect(sEffect, bNameOnly)
 	return nil;
 end
 
+-- The power an unnamed effect came from ("[from Mage Armor]" on its
+-- applied notice), remembered by target and effect text so its status
+-- notices (expired, removed...) can name it too. Session memory only:
+-- after a reload the status card falls back to the effect's own words.
+local MAX_EFFECT_ORIGINS = 200;
+local _tEffectOrigins = {};
+local _tEffectOriginOrder = {};
+
+local function effectOriginKey(sTarget, sEffect)
+	return StringManager.trim(sTarget or "") .. "|" .. StringManager.trim(sEffect or "");
+end
+
+function rememberEffectOrigin(sTarget, sEffect, sPower)
+	local sKey = effectOriginKey(sTarget, sEffect);
+	if not _tEffectOrigins[sKey] then
+		table.insert(_tEffectOriginOrder, sKey);
+		if #_tEffectOriginOrder > MAX_EFFECT_ORIGINS then
+			_tEffectOrigins[table.remove(_tEffectOriginOrder, 1)] = nil;
+		end
+	end
+	_tEffectOrigins[sKey] = sPower;
+end
+
+function getEffectOrigin(sTarget, sEffect)
+	return _tEffectOrigins[effectOriginKey(sTarget, sEffect)];
+end
+
 function parseEffectNotice(sText)
 	local sLabel, sEffect = sText:match("^([^%[]+)%s*%['(.-)'%]");
 	if not sLabel or (StringManager.trim(sLabel) ~= Interface.getString("effect_label")) then
@@ -1528,6 +1555,7 @@ function parseEffectNotice(sText)
 	if sPower then
 		sName = sPower;
 		sLogic = sEffect;
+		rememberEffectOrigin(sTarget, sEffect, sPower);
 	elseif sName == "" then
 		sName = text("Unknown effect");
 	end
@@ -1607,13 +1635,19 @@ function parseEffectStatusNotice(sText)
 	if sDescName then
 		sName, sLogic = sDescName, "";
 	end
+	-- The power it came from, when this session saw it applied.
+	local sTarget = sRest:match("%[on ([^%]]+)%]") or "";
+	local sPower = getEffectOrigin(sTarget, sEffect);
+	if sPower then
+		sName, sLogic = sPower, "";
+	end
 	if sName == "" then
 		return nil;
 	end
 	return {
 		sName = sName,
 		sLogic = sLogic,
-		sTarget = sRest:match("%[on ([^%]]+)%]") or "",
+		sTarget = sTarget,
 		sStatus = tStatus.sPhrase,
 		bStatusFirst = tStatus.bStatusFirst or false,
 	};

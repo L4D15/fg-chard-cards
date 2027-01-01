@@ -221,21 +221,34 @@ local function recordResolveMessage(msg)
 	end
 end
 
+-- A frame marked bSwallow records its messages without sending them: the
+-- card already says what they would (see onResolveAction).
+local function isSwallowing()
+	local tFrame = _tResolveFrames[#_tResolveFrames];
+	return tFrame and tFrame.bSwallow;
+end
+
 function onResolveDeliver(msg, ...)
 	recordResolveMessage(msg);
+	if isSwallowing() then
+		return;
+	end
 	return _fResolveDeliver(msg, ...);
 end
 
 function onResolveAdd(msg, ...)
 	recordResolveMessage(msg);
+	if isSwallowing() then
+		return;
+	end
 	return _fResolveAdd(msg, ...);
 end
 
 -- Runs the original resolve with the recorder in place and returns what it
 -- recorded. The table capture (onTableRoll) installs its own interceptors
 -- INSIDE this one and restores them to the recorder, so the two nest.
-local function resolveRecording(rSource, rTarget, rRoll)
-	local tFrame = {};
+local function resolveRecording(rSource, rTarget, rRoll, bSwallow)
+	local tFrame = { bSwallow = bSwallow };
 	table.insert(_tResolveFrames, tFrame);
 	if #_tResolveFrames == 1 then
 		_fResolveDeliver = Comm.deliverChatMessage;
@@ -258,14 +271,22 @@ local function resolveRecording(rSource, rTarget, rRoll)
 end
 
 function onResolveAction(rSource, rTarget, rRoll)
-	local tMessages = resolveRecording(rSource, rTarget, rRoll);
+	-- Effects apply through a diceless roll. Without a target nothing is
+	-- applied: the ruleset posts the effect for dragging onto a token
+	-- ("[EFFECT] AC: 3 [UNITS HR]"). From a power card row that raw line
+	-- is dropped (the row itself drags the same effect) and the row says
+	-- it went nowhere.
+	local bEffect = (rRoll.sType == "effect");
+	local bUntargetedRow = bEffect and not rTarget and (ChatCardsManager.getRollMark(rRoll) ~= nil);
+	local tMessages = resolveRecording(rSource, rTarget, rRoll, bUntargetedRow);
 
-	-- Effects apply through a diceless roll; a power card's Effect row
-	-- reports from its resolution, which covers the click (resolves
-	-- immediately) and a drag (resolves on drop — or never, if cancelled).
-	-- "set": applying to several targets resolves once per target.
-	-- Textless: a performed-only action shows just the success mark.
-	if rRoll.sType == "effect" then
+	-- A power card's Effect row reports from the resolution, which covers
+	-- the click (resolves immediately) and a drag (resolves on drop — or
+	-- never, if cancelled). "set": applying to several targets resolves
+	-- once per target. Textless: an applied effect shows just the mark.
+	if bUntargetedRow then
+		ChatCardsManager.sendActionResult(rRoll, "set", "No target", "negative");
+	elseif bEffect then
 		ChatCardsManager.sendActionResult(rRoll, "set", "", "positive");
 	end
 
