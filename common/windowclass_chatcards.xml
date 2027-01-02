@@ -677,7 +677,36 @@
 	<windowclass name="chatcard_speech">
 		<frame>cc_card</frame>
 		<script>
+			-- What the speaker says in a row goes on in the same bubble, one
+			-- line per message. The limits keep a long monologue from pushing
+			-- its own header off the screen.
+			local MAX_MESSAGES = 12;
+			local MAX_LENGTH = 1000;
+			local SPEAKER_FIELDS = { "sName", "sSub", "sMode", "sActorNode", "sIconAsset", "sTokenAsset" };
+			local _tData = {};
+			local _nMessages = 1;
+
+			-- Offered by ChatCardsManager.addCard to the chat's last card only,
+			-- so a roll or anyone else speaking starts a new one.
+			function absorbCard(sClass, t)
+				if (sClass ~= getClass()) or (_nMessages >= MAX_MESSAGES) then
+					return false;
+				end
+				for _, sField in ipairs(SPEAKER_FIELDS) do
+					if (t[sField] or "") ~= (_tData[sField] or "") then
+						return false;
+					end
+				end
+				local sText = text.getValue() .. "\n" .. (t.sText or "");
+				if #sText > MAX_LENGTH then
+					return false;
+				end
+				_nMessages = _nMessages + 1;
+				text.setValue(sText);
+				return true;
+			end
 			function setData(t)
+				_tData = t;
 				name.setValue(t.sName or "");
 				ChatCardsManager.setActorNameLink(name, t.sActorNode);
 				subtitle.setValue(t.sSub or "");
@@ -740,9 +769,9 @@
 		</sheetdata>
 	</windowclass>
 
-	<!-- Action card: attack / damage / generic roll. Left column carries the
-	     actor name, player name, roll type, body lines and chips; the result
-	     area owns the right side with the dice, total and outcome.
+	<!-- Action card: attack / damage / generic roll. The header holds the
+	     portrait, the name block and, in the top right corner, the result
+	     (dice, total, outcome); everything under it has the card's full width.
 	     Controls are declared so that every anchor points at an earlier one. -->
 	<windowclass name="chatcard_action">
 		<frame>cc_card</frame>
@@ -758,15 +787,25 @@
 				<anchored position="insidetopleft" offset="5,5" />
 			</cc_portrait_frame>
 
-			<!-- Result area: full inner height of the card's right side. Its
-			     height is computed in Lua, since bottom anchors do not
-			     resolve inside list windows. The whole area is a drag source
-			     for the rolled result (damage/heal cards; see onResultDrag),
-			     so the controls stacked on it delegate their drags too. -->
-			<genericcontrol name="resultbox">
-				<anchored width="110" height="84">
+			<!-- The card's height, computed in Lua (updateCardHeight), since
+			     bottom anchors do not resolve inside list windows. Draws
+			     nothing but must NOT be <invisible />, or it stops taking part
+			     in the layout. -->
+			<genericcontrol name="cardheight">
+				<anchored width="1" height="84">
 					<top offset="5" />
-					<right offset="-5" />
+					<left offset="0" />
+				</anchored>
+			</genericcontrol>
+
+			<!-- Result area, sized to its contents in Lua (layoutResultBox). The
+			     whole area is a drag source for the rolled result (damage/heal
+			     cards; see onResultDrag), so the controls stacked on it
+			     delegate their drags too. -->
+			<genericcontrol name="resultbox">
+				<anchored width="60" height="46">
+					<top offset="5" />
+					<right offset="-17" />
 				</anchored>
 				<script>
 					function onDragStart(nButton, x, y, draginfo)
@@ -807,37 +846,16 @@
 				<readonly />
 			</stringcontrol>
 
-			<!-- Spacer that vertically centres the result contents: its height
-			     is computed in Lua from the box's free space. Draws nothing
-			     (no frame or icon) but must NOT be <invisible />, or it stops
-			     taking part in the anchor layout — same as the sizers. -->
-			<genericcontrol name="boxpad">
-				<anchored width="1" height="4">
-					<top parent="resultbox" anchor="top" offset="0" />
-					<left parent="resultbox" anchor="left" offset="0" />
-				</anchored>
-			</genericcontrol>
-			<!-- Individual die results, as Lua widgets -->
-			<genericcontrol name="diceresults">
-				<anchored height="0">
-					<top parent="boxpad" anchor="bottom" offset="0" />
-					<left parent="resultbox" anchor="left" offset="4" />
-					<right parent="resultbox" anchor="right" offset="-4" />
-				</anchored>
-				<script>
-					function onDragStart(nButton, x, y, draginfo)
-						return window.onResultDrag(draginfo);
-					end
-				</script>
-			</genericcontrol>
+			<!-- Total with the outcome under it, flush right so they line up
+			     from card to card, and the dice (Lua widgets) to their left.
+			     Tops and widths come from Lua. -->
 			<stringcontrol name="total">
-				<anchored height="30">
-					<top parent="diceresults" anchor="bottom" offset="0" />
-					<left parent="resultbox" anchor="left" offset="0" />
+				<anchored width="40" height="30">
+					<top parent="resultbox" anchor="top" offset="0" />
 					<right parent="resultbox" anchor="right" offset="0" />
 				</anchored>
 				<font>cc_total</font>
-				<center />
+				<right />
 				<readonly />
 				<script>
 					function onDragStart(nButton, x, y, draginfo)
@@ -845,6 +863,17 @@
 					end
 				</script>
 			</stringcontrol>
+			<genericcontrol name="diceresults">
+				<anchored width="0" height="0">
+					<top parent="resultbox" anchor="top" offset="0" />
+					<right parent="total" anchor="left" offset="-4" />
+				</anchored>
+				<script>
+					function onDragStart(nButton, x, y, draginfo)
+						return window.onResultDrag(draginfo);
+					end
+				</script>
+			</genericcontrol>
 			<stringcontrol name="outcome">
 				<anchored height="16">
 					<top parent="total" anchor="bottom" offset="-4" />
@@ -852,7 +881,7 @@
 					<right parent="resultbox" anchor="right" offset="0" />
 				</anchored>
 				<font>cc_success</font>
-				<center />
+				<right />
 				<readonly />
 				<script>
 					function onDragStart(nButton, x, y, draginfo)
@@ -861,20 +890,20 @@
 				</script>
 			</stringcontrol>
 
-			<!-- Body lines, left of the result box; filled from Lua with a
+			<!-- Body lines, the card's full width; filled from Lua with a
 			     bold "Label:" widget and a regular value widget -->
 			<genericcontrol name="line1">
 				<anchored height="16">
 					<top parent="subtitle" anchor="bottom" offset="4" />
 					<left offset="17" />
-					<right parent="resultbox" anchor="left" offset="-8" />
+					<right offset="-17" />
 				</anchored>
 			</genericcontrol>
 			<genericcontrol name="line2">
 				<anchored height="16">
 					<top parent="line1" anchor="bottom" offset="2" />
 					<left offset="17" />
-					<right parent="resultbox" anchor="left" offset="-8" />
+					<right offset="-17" />
 				</anchored>
 			</genericcontrol>
 
@@ -886,7 +915,7 @@
 				<anchored height="0">
 					<top parent="line2" anchor="bottom" offset="0" />
 					<left offset="17" />
-					<right parent="resultbox" anchor="left" offset="-8" />
+					<right offset="-17" />
 				</anchored>
 			</cc_rich_sentence>
 
@@ -929,14 +958,9 @@
 			</cc_chip>
 			<!-- The card's actions (an adapter's helpers, e.g. Mothership's
 			     "Add 1 Stress" and "Roll Panic Check" on a critical failure):
-			     up to two buttons under the chips, flush right against the
-			     result box and filled from the right, so the last action sits
-			     rightmost; each becomes a plain note with how it went. Counted
-			     into the left column's height in updateCardHeight. -->
-			<!-- Right edge of the action row, against the window (not the
-			     result box): 5px card inset + the 110px box + an 8px gap. The
-			     buttons stack leftwards from it (relation="relative"), the
-			     first declared rightmost. -->
+			     up to two buttons under the chips, from the left; each becomes
+			     a plain note with how it went. Counted into the card's height
+			     in updateCardHeight. -->
 			<genericcontrol name="actionanchor">
 				<anchored width="0" height="0">
 					<top parent="chip1" anchor="bottom" offset="6" />

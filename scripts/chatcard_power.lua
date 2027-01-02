@@ -460,7 +460,7 @@ function renderActionRows()
 			wLabel.setColor(ChatCardsTheme.color("link_hover"));
 		end
 		if wLabel then
-			local nLabelW = fitTextWidget(wLabel, tRow.sLabel, nTextRoom);
+			local nLabelW = ChatCardsManager.fitTextWidget(wLabel, tRow.sLabel, nTextRoom);
 			wLabel.setPosition("topleft", nX + math.floor(nLabelW / 2), yMid);
 			nX = nX + nLabelW + 4;
 		end
@@ -470,7 +470,7 @@ function renderActionRows()
 				text = tRow.sDetail, position = "topleft", x = 0, y = yMid,
 			});
 			if wDetail then
-				local nDetailW = fitTextWidget(wDetail, tRow.sDetail, ROW_TEXT_X + nTextRoom - nX);
+				local nDetailW = ChatCardsManager.fitTextWidget(wDetail, tRow.sDetail, ROW_TEXT_X + nTextRoom - nX);
 				wDetail.setPosition("topleft", nX + math.floor(nDetailW / 2), yMid);
 				nX = nX + nDetailW;
 			end
@@ -499,7 +499,7 @@ function renderActionRows()
 		});
 		if wLabel then
 			wLabel.setColor(sColor);
-			local nW = fitTextWidget(wLabel, tGroup.tDef.sLabel or "", nWidth);
+			local nW = ChatCardsManager.fitTextWidget(wLabel, tGroup.tDef.sLabel or "", nWidth);
 			wLabel.setPosition("topleft", nX + math.floor(nW / 2), yMid);
 			nX = nX + nW;
 		end
@@ -510,7 +510,7 @@ function renderActionRows()
 				text = sNames, position = "topleft", x = 0, y = yMid,
 			});
 			if wNames then
-				local nW = fitTextWidget(wNames, sNames, nWidth - nX);
+				local nW = ChatCardsManager.fitTextWidget(wNames, sNames, nWidth - nX);
 				wNames.setPosition("topleft", nX + math.floor(nW / 2), yMid);
 				nX = nX + nW;
 			end
@@ -581,24 +581,6 @@ function renderActionRows()
 			drawGap(yMid);
 		end
 	end
-end
-
--- Shrink a text widget's text to nMax pixels with a trailing ellipsis;
--- returns the width actually used. Bytes of a partial UTF-8 sequence are
--- dropped together so a cut never splits a character.
-function fitTextWidget(wgt, sText, nMax)
-	local nW = wgt.getSize() or 0;
-	while (nW > nMax) and (#sText > 1) do
-		repeat
-			sText = sText:sub(1, -2);
-		until (#sText == 0) or (sText:byte(-1) < 0x80) or (sText:byte(-1) >= 0xC0);
-		if sText:byte(-1) and (sText:byte(-1) >= 0xC0) then
-			sText = sText:sub(1, -2);
-		end
-		wgt.setText(sText .. "...");
-		nW = wgt.getSize() or 0;
-	end
-	return nW;
 end
 
 function getRowsWidth()

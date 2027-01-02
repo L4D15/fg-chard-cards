@@ -1559,6 +1559,7 @@ function onReceiveMessage(msg)
 			sName = msg.sender,
 			sSub = getSpeakerUser(msg),
 			sText = sText,
+			sMode = msg.mode,
 			sActorNode = rSpeaker and ActorManager.getCreatureNodeName(rSpeaker) or "",
 			sIconAsset = tPortrait.sIconAsset,
 			sTokenAsset = tPortrait.sTokenAsset,
@@ -2022,6 +2023,26 @@ function clearNamedWidgets(cControl, sPrefix)
 		wgt.destroy();
 		nIndex = nIndex + 1;
 	end
+end
+
+-- Shrink a text widget's text to nMax pixels with a trailing ellipsis;
+-- returns the width actually used and the text shown. Bytes of a partial
+-- UTF-8 sequence are dropped together so a cut never splits a character.
+function fitTextWidget(wgt, sText, nMax)
+	local nW = wgt.getSize() or 0;
+	local sShown = sText;
+	while (nW > nMax) and (#sText > 1) do
+		repeat
+			sText = sText:sub(1, -2);
+		until (#sText == 0) or (sText:byte(-1) < 0x80) or (sText:byte(-1) >= 0xC0);
+		if sText:byte(-1) and (sText:byte(-1) >= 0xC0) then
+			sText = sText:sub(1, -2);
+		end
+		sShown = sText .. "...";
+		wgt.setText(sShown);
+		nW = wgt.getSize() or 0;
+	end
+	return nW, sShown;
 end
 
 function clearRichText(cControl)

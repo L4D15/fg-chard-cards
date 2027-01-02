@@ -56,7 +56,8 @@ commits, commit messages prefixed with the branch name).
   output with no bracketed tag to classify by, and are never applied to
   speech). A card class may also define `absorbCard(sClass, tData)`:
   `addCard` offers each payload to the list's LAST card first, which is
-  how Daggerheart's adjacent resource cards merge their amounts. Also rebuilds `/help`: the engine's reply is drawn straight into
+  how Daggerheart's adjacent resource cards merge their amounts, and how
+  one speaker's consecutive messages share a speech card. Also rebuilds `/help`: the engine's reply is drawn straight into
   the hidden native control (never through Comm's receive event), so
   `/help` (plus `/commands`, in case the engine consumes `/help` first)
   answers with a system card built from three sources — an onInit-time wrap

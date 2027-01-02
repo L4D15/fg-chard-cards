@@ -5,18 +5,26 @@
 
 local GLYPH = 22;    -- die glyph size
 local GAP = 2;       -- spacing between glyphs
-local PER_ROW = 4;   -- glyphs per row inside the 110px result box
+local MAX_BESIDE = 8;   -- most dice shown beside the total, in two rows
 local INSET = 5;     -- the card art's shadow border; all content sits inside
 
 -- Result-list rendering (table rolls): body-line height plus a gap above the
 -- first line, in the fonts the body lines use.
 local RESULT_LINE_HEIGHT = 16;
 local RESULT_TOP_PAD = 4;
--- The results control's horizontal surroundings, for deriving its width from
--- the card's before the first layout: 17 left inset + 8 gap + 110 result box
--- + 5 right offset (see the windowclass anchors).
-local RESULT_SIDES = 140;
-local RESULT_FALLBACK_WIDTH = 160;
+-- The body's left/right inset (see the windowclass anchors), and its width
+-- while neither the card nor the list knows its own yet.
+local BODY_INSET = 17;
+local BODY_FALLBACK_WIDTH = 300;
+local BODY_LINE_HEIGHT = 16;
+local BODY_LINE_STEP = 18;   -- between the lines of one wrapped body line
+
+-- Header geometry: the name block (16 + 15 + 15) next to the portrait, and
+-- the result in the corner, inside that height.
+local HEADER_HEIGHT = 46;
+local NAME_LEFT = 59;
+local TOTAL_HEIGHT = 30;
+local OUTCOME_HEIGHT = 12;   -- what the outcome adds under the total
 
 -- The die art is white so it can be tinted (the card theme's "die" colours;
 -- dropped dice are dimmed the way native chat dims them).
@@ -50,7 +58,7 @@ local _nRenderedWidth = nil;
 local _nResultsHeight = 0;
 local _nLeftBase = 0;
 local _bChips = false;
-local _nBoxContent = 0;
+local _nBodyWidth = nil;
 local _tData = nil;
 
 function setData(t)
@@ -63,46 +71,124 @@ function setData(t)
 	end
 	_sDragLabel = t.sTitle or "";
 	setResultCursor((_tDragRoll or _nDragNumber) and "hand" or "arrow");
-	name.setValue(t.sName or "");
 	ChatCardsManager.setActorNameLink(name, t.sActorNode);
 	subtitle.setValue(ChatCardsManager.getCardSubtitle(t));
-	title.setValue(t.sTitle or "");
 	ChatCardsManager.setCardPortrait(porticon, tokenview, portraitframe, t);
-
 	total.setValue(t.sTotal or "");
-
 	local sOutcome = t.sOutcome or "";
 	outcome.setValue(sOutcome);
 	outcome.setAnchoredHeight((sOutcome ~= "") and 16 or 0);
 
-	local bMods, bChips, nDiceHeight = renderBody(t);
-
-	-- Result-area content: dice rows + 30 total + outcome line when there is
-	-- one (its row overlaps the total's by 4px).
-	_nBoxContent = nDiceHeight + 30;
-	if sOutcome ~= "" then
-		_nBoxContent = _nBoxContent + 12;
-	end
-
-	local nLine1 = ((t.sLine1 or "") ~= "") and 16 or 0;
-	local nLine2 = (bMods or ((t.sLine2 or "") ~= "")) and 16 or 0;
-	-- Left column above the results, mirroring the windowclass anchors: name
-	-- block stacked flush (namebar 16 + subtitle 15 + roll-type 15), then
-	-- 4 + line1, + 2 + line2, keeping the body rows at y=55. They cannot
-	-- start above y=49 anyway: they sit under the 44px avatar, which is the
-	-- floor for this column.
-	_nLeftBase = INSET + 16 + 15 + 15 + 4 + nLine1 + 2 + nLine2;
-	_bChips = bChips;
-
-	-- Renders the results (if any) and sets the card heights either way; the
-	-- first layout re-renders at the card's real width.
-	renderAction();
-
 	_tResults = decodeResults(t);
+	layoutCard();
+	refreshMenu();
+end
+
+-- Everything whose place depends on the card's width or fonts. Runs on new
+-- data, on a theme change, and when the card's real width turns out to be
+-- another one (renderSentence).
+function layoutCard()
+	local t = _tData;
+	_nBodyWidth = getBodyWidth();
+	local nPush, nBoxWidth = layoutResultBox(t);
+
+	-- The name and the roll type end where the result starts.
+	local nNameWidth = _nBodyWidth + BODY_INSET - NAME_LEFT - nBoxWidth - 8;
+	setFittedValue(name, t.sName or "", "cc_name", nNameWidth);
+	setFittedValue(title, t.sTitle or "", "cc_headertitle", nNameWidth);
+
+	-- Left column above the results, mirroring the windowclass anchors: the
+	-- header (its slot ends under the 44px avatar), then 4 + line1, + 2 +
+	-- line2.
+	line1.setAnchor("top", "subtitle", "bottom", "absolute", 4 + nPush);
+	local nLine1, nLine2;
+	nLine1, nLine2, _bChips = renderBody(t);
+	_nLeftBase = INSET + HEADER_HEIGHT + nPush + 4 + nLine1 + 2 + nLine2;
+
+	renderAction();
 	_nResultsHeight = 0;
 	_nRenderedWidth = nil;
 	renderSentence();
-	refreshMenu();
+end
+
+-- The body's width. Before the first layout the card has none yet, but the
+-- list it is in does: starting from that one keeps the first pass right (a
+-- list window does not shrink back from a height that was too tall).
+function getBodyWidth()
+	local nCardWidth = getSize();
+	if (nCardWidth or 0) <= 0 then
+		nCardWidth = windowlist and windowlist.getSize();
+	end
+	if (nCardWidth or 0) > (2 * BODY_INSET) then
+		return nCardWidth - (2 * BODY_INSET);
+	end
+	return BODY_FALLBACK_WIDTH;
+end
+
+-- A text's width in a theme font, and the text cut to nMax when given.
+local PROBE_WIDGET = "ccprobe";
+function measureText(sText, sFont, nMax)
+	if sText == "" then
+		return 0, "";
+	end
+	local wProbe = resultbox.addTextWidget({
+		name = PROBE_WIDGET, font = ChatCardsTheme.font(sFont), text = sText,
+		position = "topleft", x = 0, y = 0,
+	});
+	if not wProbe then
+		return 0, sText;
+	end
+	local nWidth = wProbe.getSize() or 0;
+	if nMax then
+		nWidth, sText = ChatCardsManager.fitTextWidget(wProbe, sText, nMax);
+	end
+	wProbe.destroy();
+	return nWidth, sText;
+end
+
+function setFittedValue(cControl, sText, sFont, nMax)
+	local _, sShown = measureText(sText, sFont, math.max(nMax, 40));
+	cControl.setValue(sShown);
+	cControl.setTooltipText((sShown ~= sText) and sText or "");
+end
+
+-- Dice, total and outcome in the header's corner; a roll with more dice
+-- than fit there gets them in rows of their own under the header. Returns
+-- how far those push the body down, and the corner's width.
+function layoutResultBox(t)
+	local nDiceWidth, nDiceHeight, nDiceRows, bBeside = setDiceResults(t.sDice or "");
+	local bOutcome = ((t.sOutcome or "") ~= "");
+	-- The string controls keep a few pixels to themselves.
+	local nTotalWidth = measureText(t.sTotal or "", "cc_total") + 6;
+	local nOutcomeWidth = bOutcome and (measureText(t.sOutcome, "cc_success") + 6) or 0;
+	-- A second row of dice reaches down to the outcome: clear that as well.
+	if bBeside and (nDiceRows > 1) then
+		nTotalWidth = math.max(nTotalWidth, nOutcomeWidth);
+	end
+	local nRowWidth = nTotalWidth;
+	if bBeside and (nDiceWidth > 0) then
+		nRowWidth = nRowWidth + 4 + nDiceWidth;
+	end
+	local nBoxWidth = math.max(nRowWidth, nOutcomeWidth);
+
+	local nTotalTop = math.floor((HEADER_HEIGHT - TOTAL_HEIGHT - (bOutcome and OUTCOME_HEIGHT or 0)) / 2);
+	local nDiceTop = HEADER_HEIGHT + 4;
+	if bBeside then
+		-- One row sits level with the number, two fill the header.
+		nDiceTop = (nDiceRows > 1) and 2 or (nTotalTop + math.floor((TOTAL_HEIGHT - nDiceHeight) / 2));
+	end
+
+	resultbox.setAnchoredWidth(nBoxWidth);
+	resultbox.setAnchoredHeight(HEADER_HEIGHT);
+	total.setAnchoredWidth(nTotalWidth);
+	total.setAnchor("top", "resultbox", "top", "absolute", nTotalTop);
+	diceresults.setAnchor("top", "resultbox", "top", "absolute", nDiceTop);
+	if bBeside then
+		diceresults.setAnchor("right", "total", "left", "absolute", -4);
+	else
+		diceresults.setAnchor("right", "resultbox", "right", "absolute", 0);
+	end
+	return bBeside and 0 or (nDiceHeight + 4), nBoxWidth;
 end
 
 -- Radial menu entries adapters registered (ChatCardsManager.registerCardMenuItem).
@@ -308,10 +394,10 @@ end
 -- actually taller), outcome font, chips and dice. Re-runnable: each part
 -- drops its previous widgets first, and the same data gives the same sizes.
 function renderBody(t)
-	setBodyLine(line1, t.sLine1 or "");
-	local bMods = setModifierLine(line2, t.sMods or "");
-	if not bMods then
-		setBodyLine(line2, t.sLine2 or "");
+	local nLine1 = setBodyLine(line1, t.sLine1 or "");
+	local nLine2 = setModifierLine(line2, t.sMods or "");
+	if nLine2 == 0 then
+		nLine2 = setBodyLine(line2, t.sLine2 or "");
 	end
 
 	-- Prefix match, so system flavours ("Critical Success!") keep the tint;
@@ -332,41 +418,22 @@ function renderBody(t)
 		outcome.setFont(ChatCardsTheme.font("cc_outcome"));
 	end
 
-	local bChips = setTags(t.sTags or "");
-	local nDiceHeight = setDiceResults(t.sDice or "");
-	return bMods, bChips, nDiceHeight;
+	return nLine1, nLine2, setTags(t.sTags or "");
 end
 
--- Card theme changed (ChatCardsManager.reapplyTheme): redraw the widget
--- parts and the results list. Heights are unchanged (same data, same font
--- sizes in every theme), so the layout stays as setData left it.
+-- Card theme changed (ChatCardsManager.reapplyTheme): lay it all out again,
+-- since the themes' fonts differ in width.
 function applyTheme()
-	if not _tData then
-		return;
+	if _tData then
+		layoutCard();
 	end
-	renderBody(_tData);
-	renderAction();
-	_nRenderedWidth = nil;
-	renderSentence();
 end
 
--- Window height each column needs. The result area spans the card's full
--- inner height, so it stretches when the left column is taller and drives
--- the card height otherwise. Re-run whenever the results re-render: their
--- height depends on the card's width.
+-- Re-run whenever the results re-render: their height depends on the card's
+-- width.
 function updateCardHeight()
-	-- Chips reaching under the result box: the box's contents go to its
-	-- top, and the chips' row drops below them (the results control,
-	-- which the chips hang from, takes the extra height).
-	local nPush = 0;
-	if _bChips and _bChipsUnderBox then
-		local nBoxBottom = INSET + 4 + _nBoxContent;
-		local nChipTop = _nLeftBase + _nResultsHeight + 2;
-		nPush = math.max(0, nBoxBottom + 2 - nChipTop);
-	end
-	results.setAnchoredHeight(_nResultsHeight + nPush);
-	-- ... + results, + 2 + chips, + action row, + 4 bottom pad.
-	local nLeftNeeds = _nLeftBase + _nResultsHeight + nPush + 2
+	-- ... + results, + 2 + chips, + action row, + bottom pad.
+	local nNeeds = _nLeftBase + _nResultsHeight + 2
 		+ (_bChips and 14 or 0) + _nActionHeight
 		+ ((_nActionHeight > 0) and ACTION_BOTTOM_PAD or 4) + INSET;
 	-- The sum above assumes the header's nominal heights; a theme with
@@ -375,22 +442,9 @@ function updateCardHeight()
 	-- off the card's bottom edge.
 	local nActionBottom = measureActionBottom();
 	if nActionBottom then
-		nLeftNeeds = math.max(nLeftNeeds, nActionBottom + ACTION_BOTTOM_PAD + INSET);
+		nNeeds = math.max(nNeeds, nActionBottom + ACTION_BOTTOM_PAD + INSET);
 	end
-	-- 4px of padding above and below the contents when the box is at its
-	-- minimum size.
-	local nBoxNeeds = INSET + 4 + _nBoxContent + 4 + INSET;
-
-	local nCardHeight = math.max(nLeftNeeds, nBoxNeeds);
-	local nBoxHeight = nCardHeight - (2 * INSET);
-	resultbox.setAnchoredHeight(nBoxHeight);
-	-- Split the box's free space evenly above and below the contents (at
-	-- the top when the chips run under it).
-	if _bChips and _bChipsUnderBox then
-		boxpad.setAnchoredHeight(4);
-	else
-		boxpad.setAnchoredHeight(math.max(4, math.floor((nBoxHeight - _nBoxContent) / 2)));
-	end
+	cardheight.setAnchoredHeight(nNeeds - (2 * INSET));
 end
 
 -- Table-roll results ride the payload as indexed flat fields (sResult1,
@@ -417,12 +471,12 @@ function renderSentence()
 	if not _tResults then
 		return;
 	end
-	-- Whether the chips reach under the box depends on the card's real
-	-- width, known from the first layout.
-	if _tData and (getSize() ~= _nChipRoomWidth) then
-		setTags(_tData.sTags or "");
+	-- The card's real width, known from the first layout.
+	if _tData and (getBodyWidth() ~= _nBodyWidth) then
+		layoutCard();
+		return;
 	end
-	local nWidth = getResultsWidth();
+	local nWidth = _nBodyWidth;
 	if nWidth == _nRenderedWidth then
 		updateCardHeight();
 		return;
@@ -436,20 +490,6 @@ function renderSentence()
 	end
 	results.setAnchoredHeight(_nResultsHeight);
 	updateCardHeight();
-end
-
-function getResultsWidth()
-	local nWidth = results.getSize();
-	if (nWidth or 0) > 0 then
-		return nWidth;
-	end
-	-- This is a windowclass script, so the window's own methods are globals
-	-- here ("window" only exists in control scripts).
-	local nCardWidth = getSize();
-	if (nCardWidth or 0) > RESULT_SIDES then
-		return nCardWidth - RESULT_SIDES;
-	end
-	return RESULT_FALLBACK_WIDTH;
 end
 
 -- One "Result: <text>" line per drawn row — the label in bold, the text
@@ -550,16 +590,16 @@ function onResultDrag(draginfo)
 	return true;
 end
 
--- Fill a body line ("Target: Elara (AC 13)") with two widgets: the
--- "Label:" part in bold and the value after it in the regular body font.
--- Widgets are positioned by their center, so each is measured first.
+-- Fill a body line ("Target: Elara (AC 13)"): the "Label:" part in bold and
+-- the value after it in the regular body font, wrapped to the card's width.
+-- Returns the height used. Widgets are positioned by their centre, so each
+-- is measured first.
 function setBodyLine(cLine, sText)
 	ChatCardsManager.clearNamedWidgets(cLine, LINE_WIDGET);
 	if sText == "" then
 		cLine.setAnchoredHeight(0);
-		return;
+		return 0;
 	end
-	cLine.setAnchoredHeight(16);
 
 	-- Lines without a "Label:" prefix render entirely in the body font
 	local sLabel, sValue = sText:match("^([^:]+:)%s*(.*)$");
@@ -568,32 +608,38 @@ function setBodyLine(cLine, sText)
 		sValue = sText;
 	end
 
-	local nLabelWidth = 0;
+	local nX, nY, nWidgets = 0, 0, 0;
+	local function add(sPiece, sFont, nWidth)
+		nWidgets = nWidgets + 1;
+		cLine.addTextWidget({
+			name = LINE_WIDGET .. nWidgets, font = ChatCardsTheme.font(sFont), text = sPiece,
+			position = "topleft", x = nX + math.floor(nWidth / 2), y = nY + (BODY_LINE_HEIGHT / 2),
+		});
+	end
 	if sLabel ~= "" then
-		local wLabel = cLine.addTextWidget({
-			name = LINE_WIDGET .. "1",
-			font = ChatCardsTheme.font("cc_bodybold"), text = sLabel,
-			position = "topleft", y = 8,
-		});
-		if wLabel then
-			nLabelWidth = (wLabel.getSize() or 0) + 4;
-			wLabel.setPosition("topleft", math.floor((nLabelWidth - 4) / 2), 8);
-		end
+		local nWidth = measureText(sLabel, "cc_bodybold");
+		add(sLabel, "cc_bodybold", nWidth);
+		nX = nWidth + 4;
 	end
-
-	if sValue ~= "" then
-		local wValue = cLine.addTextWidget({
-			-- Consecutive with the label's name when there is one, so
-			-- clearNamedWidgets finds both.
-			name = LINE_WIDGET .. ((sLabel ~= "") and "2" or "1"),
-			font = ChatCardsTheme.font("cc_body"), text = sValue,
-			position = "topleft", y = 8,
-		});
-		if wValue then
-			local nValueWidth = wValue.getSize() or 0;
-			wValue.setPosition("topleft", nLabelWidth + math.floor(nValueWidth / 2), 8);
+	-- As many words per line as fit, each line one widget.
+	local sLine, nLine = "", 0;
+	for sWord in sValue:gmatch("%S+") do
+		local sTry = (sLine == "") and sWord or (sLine .. " " .. sWord);
+		local nTry = measureText(sTry, "cc_body");
+		if (sLine ~= "") and ((nX + nTry) > _nBodyWidth) then
+			add(sLine, "cc_body", nLine);
+			nX = 0;
+			nY = nY + BODY_LINE_STEP;
+			sTry = sWord;
+			nTry = measureText(sWord, "cc_body");
 		end
+		sLine, nLine = sTry, nTry;
 	end
+	if sLine ~= "" then
+		add(sLine, "cc_body", nLine);
+	end
+	cLine.setAnchoredHeight(nY + BODY_LINE_HEIGHT);
+	return nY + BODY_LINE_HEIGHT;
 end
 
 -- Fill the pill controls from the card's encoded tag list. Slots are filled
@@ -602,82 +648,66 @@ end
 -- last slot is dropped. Returns whether any tag was shown.
 local _tChipControls = nil;
 
--- The chips share the left column with the body lines. A row long enough
--- to reach under the result box is kept whole; updateCardHeight then keeps
--- it clear of the box's contents (_bChipsUnderBox). The card's width is
--- known once it is laid out; renderSentence measures again then.
-local CHIP_GAP = 6;
--- 17px left inset; the box is 110 wide, 5 from the card's edge, with an
--- 8px gap before it.
-local CHIP_ROW_RESERVED = 17 + 110 + 5 + 8;
-_nChipRoomWidth = nil;
-_bChipsUnderBox = false;
-
 function setTags(sTags)
 	_tChipControls = _tChipControls or { chip1, chip2, chip3, chip4, chip5, chip6 };
 	local tTags = ChatCardsManager.decodeTags(sTags);
-	local nCardWidth = getSize();
-	_nChipRoomWidth = nCardWidth;
-	local nX = 0;
 	for i, cChip in ipairs(_tChipControls) do
 		local tTag = tTags[i];
 		if tTag then
-			nX = nX + (cChip.setText(tTag.sText, tTag.sStyle) or 0) + ((i > 1) and CHIP_GAP or 0);
+			cChip.setText(tTag.sText, tTag.sStyle);
 		else
 			cChip.setText("", nil);
 		end
 	end
-	_bChipsUnderBox = ((nCardWidth or 0) > CHIP_ROW_RESERVED) and (nX > (nCardWidth - CHIP_ROW_RESERVED));
 	return #tTags > 0;
 end
 
 -- Modifier row: segments encoded by the ruleset ("Crossbow, Light +3;Bless
 -- +1d4:positive"), joined here with a middot. Only each segment's *value* is
 -- coloured — the trailing +/- token — and only when the segment carries a
--- style, so the roll's own bonus stays plain. Returns whether anything was
--- rendered.
+-- style, so the roll's own bonus stays plain. A list too long for the line
+-- goes on in the next one, whole segments at a time. Returns the height used.
 function setModifierLine(cLine, sMods)
 	ChatCardsManager.clearNamedWidgets(cLine, LINE_WIDGET);
 	local tSegments = ChatCardsManager.decodeTags(sMods);
 	if #tSegments == 0 then
 		cLine.setAnchoredHeight(0);
-		return false;
+		return 0;
 	end
-	cLine.setAnchoredHeight(16);
 
 	local tSegmentColors = {
 		positive = ChatCardsTheme.color("positive"),
 		negative = ChatCardsTheme.color("negative"),
 	};
-	local sFont = ChatCardsTheme.font("cc_body");
+	local SEPARATOR = " \194\183 ";
 
 	-- Widgets are positioned by their centre, so each piece is measured and
 	-- the pen advances by its width.
-	local nX = 0;
-	local nPieces = 0;
+	local nX, nY, nPieces = 0, 0, 0;
 	local function addPiece(sText, sColor)
 		if (sText or "") == "" then
 			return;
 		end
 		nPieces = nPieces + 1;
+		local nWidth = measureText(sText, "cc_body");
 		local wPiece = cLine.addTextWidget({
-			name = LINE_WIDGET .. nPieces,
-			font = sFont, text = sText, position = "topleft", y = 8,
+			name = LINE_WIDGET .. nPieces, font = ChatCardsTheme.font("cc_body"), text = sText,
+			position = "topleft", x = nX + math.floor(nWidth / 2), y = nY + (BODY_LINE_HEIGHT / 2),
 		});
-		if not wPiece then
-			return;
-		end
-		local nPieceWidth = wPiece.getSize() or 0;
-		wPiece.setPosition("topleft", nX + math.floor(nPieceWidth / 2), 8);
-		if sColor then
+		if wPiece and sColor then
 			wPiece.setColor(sColor);
 		end
-		nX = nX + nPieceWidth;
+		nX = nX + nWidth;
 	end
 
 	for i, tSegment in ipairs(tSegments) do
 		if i > 1 then
-			addPiece(" \194\183 ", nil);
+			if (nX + measureText(SEPARATOR .. tSegment.sText, "cc_body")) > _nBodyWidth then
+				nX = 0;
+				nY = nY + BODY_LINE_STEP;
+			else
+				addPiece(SEPARATOR, nil);
+			end
 		end
 		-- The value is a signed number or dice expression, so require a digit
 		-- or "d" after the sign: a hyphenated name would otherwise split.
@@ -689,7 +719,8 @@ function setModifierLine(cLine, sMods)
 			addPiece(tSegment.sText, nil);
 		end
 	end
-	return true;
+	cLine.setAnchoredHeight(nY + BODY_LINE_HEIGHT);
+	return nY + BODY_LINE_HEIGHT;
 end
 
 -- A die type is a leading letter plus its number of sides: "d20" normally,
@@ -737,8 +768,9 @@ end
 -- as rows of black die silhouettes (native chat style) with the rolled
 -- number on top. The roll modifier is not shown here — the card's
 -- modifier list itemizes it in more detail. Dropped dice are dimmed the
--- same way native chat dims them. Returns the height used, wrapping into
--- as many rows as needed.
+-- same way native chat dims them. Up to three sit in one row and up to
+-- eight in two, beside the total; more take the card's width. Returns the
+-- width and height used, the rows, and whether they go beside the total.
 function setDiceResults(sDice)
 	ChatCardsManager.clearNamedWidgets(diceresults, DIE_WIDGET);
 	local tItems = {};
@@ -755,21 +787,31 @@ function setDiceResults(sDice)
 
 	local nCount = #tItems;
 	if nCount == 0 then
+		diceresults.setAnchoredWidth(0);
 		diceresults.setAnchoredHeight(0);
-		return 0;
+		return 0, 0, 0, true;
 	end
 
-	local nRows = math.ceil(nCount / PER_ROW);
-	local nHeight = nRows * (GLYPH + GAP);
+	local bBeside = (nCount <= MAX_BESIDE);
+	local nPerRow = (nCount <= 3) and nCount or math.ceil(nCount / 2);
+	if not bBeside then
+		nPerRow = math.min(nCount, math.max(1, math.floor((_nBodyWidth + GAP) / (GLYPH + GAP))));
+	end
+	local nRows = math.ceil(nCount / nPerRow);
+	local nWidth = bBeside and ((nPerRow * (GLYPH + GAP)) - GAP) or _nBodyWidth;
+	local nHeight = (nRows * (GLYPH + GAP)) - GAP;
+	diceresults.setAnchoredWidth(nWidth);
 	diceresults.setAnchoredHeight(nHeight);
 
-	local nAreaWidth = 110 - 8;
 	for i, tItem in ipairs(tItems) do
-		local nRow = math.floor((i - 1) / PER_ROW);
-		local nCol = (i - 1) % PER_ROW;
-		local nInRow = math.min(nCount - (nRow * PER_ROW), PER_ROW);
-		local nRowWidth = (nInRow * GLYPH) + ((nInRow - 1) * GAP);
-		local x = math.floor((nAreaWidth - nRowWidth) / 2) + (nCol * (GLYPH + GAP)) + (GLYPH / 2);
+		local nRow = math.floor((i - 1) / nPerRow);
+		local nCol = (i - 1) % nPerRow;
+		local nInRow = math.min(nCount - (nRow * nPerRow), nPerRow);
+		-- Against the total when beside it, else from the left like the body.
+		if bBeside then
+			nCol = nCol + nPerRow - nInRow;
+		end
+		local x = (nCol * (GLYPH + GAP)) + (GLYPH / 2);
 		local y = (nRow * (GLYPH + GAP)) + (GLYPH / 2);
 
 		local wBitmap = diceresults.addBitmapWidget({
@@ -790,5 +832,5 @@ function setDiceResults(sDice)
 			wText.setColor(ChatCardsTheme.color("die_label_dropped"));
 		end
 	end
-	return nHeight;
+	return nWidth, nHeight, nRows, bBeside;
 end
