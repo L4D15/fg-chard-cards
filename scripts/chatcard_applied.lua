@@ -18,7 +18,6 @@ local LINE_HEIGHT = 18;
 -- The sentence control's left/right anchors, for its width before the
 -- first layout (see chatcard_effect.lua).
 local INSET = 17;
-local FALLBACK_WIDTH = 300;
 
 local _tData = nil;
 local _nRenderedWidth = nil;
@@ -270,15 +269,7 @@ function renderSentence()
 end
 
 function getSentenceWidth()
-	local nWidth = sentence.getSize();
-	if (nWidth or 0) > 0 then
-		return nWidth;
-	end
-	local nCardWidth = getSize();
-	if (nCardWidth or 0) > (2 * INSET) then
-		return nCardWidth - (2 * INSET);
-	end
-	return FALLBACK_WIDTH;
+	return ChatCardsManager.getCardTextWidth(self, sentence, INSET);
 end
 
 -- The full stop rides on the last segment, so it never wraps alone.

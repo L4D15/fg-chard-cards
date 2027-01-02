@@ -1,6 +1,10 @@
-Noto Sans (NotoSans-Regular.ttf, NotoSans-Bold.ttf, NotoSans-Italic.ttf),
+Noto Sans (NotoSansCC-Regular.ttf, NotoSansCC-Bold.ttf,
+NotoSansCC-Italic.ttf),
 version 1.04, as shipped with Fantasy Grounds CoreRPG.
 Copyright 2012 Google Inc. All Rights Reserved.
+
+Modified for ChatCards: action symbols added at U+0081, U+008D, U+008F,
+U+0090 and U+009D, and the fonts renamed "Noto Sans CC".
 
 These fonts are licensed under the Apache License, Version 2.0, copied
 below and also available at http://www.apache.org/licenses/LICENSE-2.0

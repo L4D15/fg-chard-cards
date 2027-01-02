@@ -170,6 +170,7 @@ function onInit()
 	ChatCardsManager.registerMessageFormatter(formatPCRollNotice);
 	ChatCardsManager.setEffectDescriber(describeEffect);
 	ChatCardsManager.registerMessageFormatter(formatActivityMessage);
+	ChatCardsManager.registerMessageFormatter(formatSharedActivity);
 	ChatCardsManager.registerMessageFormatter(formatActivityResult);
 
 	-- The attack's defense value, for the card's "vs AC" (called qualified
@@ -947,7 +948,7 @@ function getActivityResultText(sActionNodeName, sDegree)
 	for _, sField in ipairs(tFields) do
 		local sText = DB.getValue(nodeAction, "..." .. sField, "");
 		if sText ~= "" then
-			return StringManager.trim(replaceActionGlyphs(ChatCardsCore.flattenFormattedText(sText)));
+			return StringManager.trim(convertActionText(ChatCardsCore.flattenFormattedText(sText)));
 		end
 	end
 	return nil;
@@ -2282,7 +2283,7 @@ function getSpellActionText(nodeAction, tData, bWithState)
 end
 
 function getSpellActionTooltip(nodeAction, tData)
-	return getSpellActionText(nodeAction, tData, true);
+	return replaceActionGlyphs(getSpellActionText(nodeAction, tData, true));
 end
 
 function performSpellAction(draginfo, nodeAction, tData)
@@ -2293,20 +2294,24 @@ function performSpellAction(draginfo, nodeAction, tData)
 	SpellManager.onSpellAction(draginfo, nodeAction, tData and tData.sSubRoll or nil);
 end
 
--- PF2's action icons are characters of its own icon font (the ruleset
--- writes them as U+0081/8D/8F/90/9D, or "&#141;" in formatted text); the
--- card fonts don't have them, so they become words.
+-- PF2's action icons are characters of its icon fonts, U+0081/8D/8F/90/9D;
+-- the cards' fonts have them too (Design/gen_action_glyphs.py). FG's tooltips
+-- don't, so there they become words.
 local _tActionGlyphs = {
-	["141"] = "(1 action)", ["143"] = "(2 actions)", ["144"] = "(3 actions)",
-	["157"] = "(reaction)", ["129"] = "(free action)",
+	["\141"] = "(1 action)", ["\143"] = "(2 actions)", ["\144"] = "(3 actions)",
+	["\157"] = "(reaction)", ["\129"] = "(free action)",
 };
 function replaceActionGlyphs(s)
-	s = (s or ""):gsub("&#(%d+);", function(sCode)
-		return _tActionGlyphs[sCode];
-	end);
-	s = s:gsub("\194([\129\141\143\144\157])", function(c)
-		return _tActionGlyphs[tostring(c:byte())];
-	end);
+	return ((s or ""):gsub("\194([\129\141\143\144\157])", _tActionGlyphs));
+end
+
+-- The spelled-out forms ("[two-actions]", "[[AA]]") as the symbols, with the
+-- ruleset's own table: it only converts the records it unlocks.
+function convertActionText(s)
+	if GameSystem and GameSystem.actionTextToSymbols then
+		local _, sConverted = GameSystem.actionTextToSymbols(s);
+		return sConverted or s;
+	end
 	return s;
 end
 
@@ -2319,15 +2324,15 @@ function buildSpellDescription(nodeSpell)
 		return nil;
 	end
 	local tStats = {};
-	local sCasting = StringManager.trim(replaceActionGlyphs(DB.getValue(nodeSpell, "casting", "")));
+	local sCasting = StringManager.trim(DB.getValue(nodeSpell, "casting", ""));
 	if sCasting ~= "" then
-		table.insert(tStats, "Cast " .. sCasting);
+		table.insert(tStats, "<b>Cast</b> " .. sCasting);
 	end
 	for _, t in ipairs({ { "range", "Range" }, { "area", "Area" }, { "targets", "Targets" },
 			{ "savingthrow", "Defense" }, { "duration", "Duration" } }) do
 		local sValue = StringManager.trim(DB.getValue(nodeSpell, t[1], ""));
 		if sValue ~= "" then
-			table.insert(tStats, t[2] .. " " .. sValue);
+			table.insert(tStats, "<b>" .. t[2] .. "</b> " .. sValue);
 		end
 	end
 	local s = "";
@@ -2337,9 +2342,11 @@ function buildSpellDescription(nodeSpell)
 	s = s .. sEffects;
 	local sHeightened = DB.getValue(nodeSpell, "heightened", "");
 	if sHeightened ~= "" then
-		s = s .. "<p>Heightened</p>" .. sHeightened;
+		-- "(3rd) ..." reads "Heightened (3rd) ...", as in the books.
+		local sNamed, nNamed = sHeightened:gsub("<b>%s*%(", "<b>Heightened (");
+		s = s .. ((nNamed > 0) and sNamed or ("<p><b>Heightened</b></p>" .. sHeightened));
 	end
-	return replaceActionGlyphs(s);
+	return convertActionText(s);
 end
 
 local _tSaveNames = { FORT = "Fortitude", REF = "Reflex", WILL = "Will" };
@@ -2390,8 +2397,10 @@ end
 -- Activity records: the action cost the sheet shows as an icon, the stat
 -- lines, the text and the four degrees.
 local _tActivityCosts = {
-	action = "1 action", ["2actions"] = "2 actions", ["3actions"] = "3 actions",
-	reaction = "Reaction", freeaction = "Free action",
+	action = "\194\141", ["2actions"] = "\194\143", ["3actions"] = "\194\144",
+	reaction = "\194\157", freeaction = "\194\129",
+	["1to2actions"] = "\194\141 to \194\143", ["2to3actions"] = "\194\143 to \194\144",
+	["1to3actions"] = "\194\141 to \194\144",
 	exploration = "Exploration", downtime = "Downtime",
 };
 function buildActivityDescription(node)
@@ -2400,13 +2409,18 @@ function buildActivityDescription(node)
 		return nil;
 	end
 	local tStats = {};
-	local sCost = _tActivityCosts[DB.getValue(node, "activity", "")];
-	if sCost then
-		table.insert(tStats, sCost);
+	local sActivity = DB.getValue(node, "activity", ""):lower();
+	local sCost = _tActivityCosts[sActivity] or "";
+	if sActivity == "activation" then
+		-- An item's: "<icon> (manipulate)", as typed.
+		sCost = StringManager.trim(DB.getValue(node, "activation", ""));
+	end
+	if sCost ~= "" then
+		table.insert(tStats, "<b>Activity</b> " .. sCost);
 	end
 	local sTraits = StringManager.trim(DB.getValue(node, "traits", ""));
 	if sTraits ~= "" then
-		table.insert(tStats, "Traits " .. sTraits);
+		table.insert(tStats, "<b>Traits</b> " .. sTraits);
 	end
 	local s = "";
 	if #tStats > 0 then
@@ -2415,7 +2429,7 @@ function buildActivityDescription(node)
 	for _, t in ipairs({ { "trigger", "Trigger" }, { "requirements", "Requirements" } }) do
 		local sValue = StringManager.trim(DB.getValue(node, t[1], ""));
 		if sValue ~= "" then
-			s = s .. "<p>" .. t[2] .. ": " .. sValue .. "</p>";
+			s = s .. "<p><b>" .. t[2] .. "</b> " .. sValue .. "</p>";
 		end
 	end
 	s = s .. sText;
@@ -2423,14 +2437,34 @@ function buildActivityDescription(node)
 			{ "failure", "Failure" }, { "critfailure", "Critical Failure" } }) do
 		local sValue = StringManager.trim(DB.getValue(node, t[1], ""));
 		if sValue ~= "" then
-			s = s .. "<p>" .. t[2] .. ": " .. sValue .. "</p>";
+			s = s .. "<p><b>" .. t[2] .. "</b> " .. sValue .. "</p>";
 		end
 	end
-	return replaceActionGlyphs(s);
+	return convertActionText(s);
 end
 
 function buildPowerDescription(node)
 	return buildSpellDescription(node) or buildActivityDescription(node);
+end
+
+-- A shared activity record lists its cost as stored ("Activity: 2actions"),
+-- where the ruleset's other records show the icon.
+function formatSharedActivity(msg, sText)
+	if (msg.mode or "") ~= "record_share" then
+		return false;
+	end
+	local sLabel = Interface.getString("activity_label_activity") .. ": ";
+	local nStart, nEnd = sText:find("\n" .. sLabel, 1, true);
+	if not nStart then
+		return false;
+	end
+	local sKey = sText:match("^%w+", nEnd + 1) or "";
+	local sCost = _tActivityCosts[sKey:lower()];
+	if not sCost then
+		return false;
+	end
+	ChatCardsManager.addNoticeCard(sText:sub(1, nEnd) .. sCost .. sText:sub(nEnd + 1 + #sKey), "");
+	return true;
 end
 
 -- "Activity used = <icon> Treat Wounds" from an activity's use button, with

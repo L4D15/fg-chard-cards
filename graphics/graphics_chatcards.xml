@@ -92,27 +92,27 @@
 	     in every theme (the themed cc_body may be light). Same faces and
 	     colour as the parchment theme's cc_body / cc_bodybold. -->
 	<font name="cc_body_ink">
-		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="14" />
+		<ttf file="graphics/fonts/NotoSansCC-Regular.ttf" name="Noto Sans CC" size="14" />
 		<color value="#1A1A1A" />
 	</font>
 	<font name="cc_bodybold_ink">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="14" />
 		<color value="#1A1A1A" />
 	</font>
 	<!-- Light variants of the body pair, for text on dark card art (the
 	     fear card). A linked segment in these must carry sColor #FFFFFF so
 	     the hover restore keeps it light (see setRichText). -->
 	<font name="cc_body_light">
-		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="14" />
+		<ttf file="graphics/fonts/NotoSansCC-Regular.ttf" name="Noto Sans CC" size="14" />
 		<color value="#FFFFFF" />
 	</font>
 	<font name="cc_bodybold_light">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="14" />
 		<color value="#FFFFFF" />
 	</font>
 	<!-- Unused. -->
 	<font name="cc_formula">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="13" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="13" />
 		<color value="#FFFFFF" />
 	</font>
 	<!-- Unused at present. The power card's type line ("Level 1 Spell · Abjuration"): the same
@@ -120,7 +120,7 @@
 	     detail hanging off a heading — but its own font so either can be
 	     restyled alone. -->
 	<font name="cc_powertype">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
+		<ttf file="graphics/fonts/NotoSansCC-Italic.ttf" name="Noto Sans CC Italic" size="13" />
 		<color value="#8A7340" />
 	</font>
 </root>

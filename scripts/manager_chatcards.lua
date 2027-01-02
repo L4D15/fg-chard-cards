@@ -1983,9 +1983,9 @@ end
 -- The words do NOT reflow by themselves, so the caller has to render again
 -- when its width changes (see chatcard_effect.lua's onLayoutSizeChanged).
 
--- Stands in for the space between words: a measured widget reports the width
--- of its glyphs, and trailing spaces cannot be relied on to survive that
--- measurement, so the pen advances by a fixed gap instead.
+-- Words of one segment on one line share a widget, so the font spaces them.
+-- Between segments the pen advances by a fixed gap: a measured widget reports
+-- the width of its glyphs, without trailing spaces.
 local RICH_WORD_GAP = 4;
 local RICH_WIDGET_NAME = "richword";
 
@@ -2045,6 +2045,47 @@ function fitTextWidget(wgt, sText, nMax)
 	return nW, sShown;
 end
 
+-- The width a card's text control has to fill: its own, or before the first
+-- layout the card's, or the width the list will give the card. Starting from
+-- the real one matters: a card first made too tall leaves a gap under it.
+local FALLBACK_TEXT_WIDTH = 300;
+function getCardTextWidth(wCard, cControl, nInset)
+	local nWidth = cControl and cControl.getSize() or 0;
+	if nWidth > 0 then
+		return nWidth;
+	end
+	nWidth = wCard.getSize() or 0;
+	if nWidth <= 0 then
+		nWidth = _cList and _cList.getSize() or 0;
+	end
+	if nWidth > (2 * nInset) then
+		return nWidth - (2 * nInset);
+	end
+	return FALLBACK_TEXT_WIDTH;
+end
+
+-- A text's width in a theme font (cControl only lends a place to draw the
+-- probe), and the text itself, cut to nMax when given.
+local PROBE_WIDGET = "ccprobe";
+function measureText(cControl, sText, sFont, nMax)
+	if sText == "" then
+		return 0, "";
+	end
+	local wProbe = cControl.addTextWidget({
+		name = PROBE_WIDGET, font = ChatCardsTheme.font(sFont), text = sText,
+		position = "topleft", x = 0, y = 0,
+	});
+	if not wProbe then
+		return 0, sText;
+	end
+	local nWidth = wProbe.getSize() or 0;
+	if nMax then
+		nWidth, sText = fitTextWidget(wProbe, sText, nMax);
+	end
+	wProbe.destroy();
+	return nWidth, sText;
+end
+
 function clearRichText(cControl)
 	clearNamedWidgets(cControl, RICH_WIDGET_NAME);
 end
@@ -2053,74 +2094,104 @@ end
 -- the first line), so the caller can size its control. Segments may carry
 -- sLinkClass/sLinkPath to make their words clickable — the link events are
 -- handled here (see the cc_rich_sentence template), so the caller only
--- marks the segments.
+-- marks the segments. nGap on a bNewLine segment leaves that much room above
+-- it (paragraphs); bJoin sets a segment right against the one before it
+-- (the ";" after a symbol).
 function setRichText(cControl, tSegments, nWidth, nLineHeight, nTopPad)
 	clearRichText(cControl);
 
-	nTopPad = nTopPad or 0;
 	local tWords = {};
 	local nX = 0;
-	local nY = nTopPad;
-	local nLines = 1;
+	local nY = nTopPad or 0;
 	local nIndex = 0;
+	local function newLine()
+		nX = 0;
+		nY = nY + nLineHeight;
+	end
+	local function addRun(nSegment, tSegment, sText)
+		nIndex = nIndex + 1;
+		local wRun = cControl.addTextWidget({
+			name = RICH_WIDGET_NAME .. nIndex,
+			font = tSegment.sFont or ChatCardsTheme.font("cc_body"),
+			text = sText,
+			position = "topleft", x = 0, y = 0,
+		});
+		if wRun and tSegment.sColor then
+			wRun.setColor(tSegment.sColor);
+		end
+		return wRun;
+	end
+	local function placeRun(nSegment, wRun, nRunWidth)
+		-- Widgets are positioned by their centre.
+		wRun.setPosition("topleft",
+			nX + math.floor(nRunWidth / 2),
+			nY + math.floor(nLineHeight / 2));
+		table.insert(tWords, {
+			nSegment = nSegment,
+			sWidget = RICH_WIDGET_NAME .. nIndex,
+			x = nX, y = nY,
+			w = nRunWidth, h = nLineHeight,
+		});
+		nX = nX + nRunWidth + RICH_WORD_GAP;
+	end
+
 	for nSegment, tSegment in ipairs(tSegments or {}) do
 		-- A segment marked bNewLine starts on a line of its own (the action
 		-- card's one-result-per-line list).
 		if tSegment.bNewLine and (nX > 0) then
-			nX = 0;
-			nY = nY + nLineHeight;
-			nLines = nLines + 1;
+			newLine();
+			nY = nY + (tSegment.nGap or 0);
+		elseif tSegment.bJoin and (nX > 0) then
+			nX = nX - RICH_WORD_GAP;
 		end
-		-- Line breaks inside a segment's text are honoured (the power
-		-- description's paragraphs); segment boundaries still flow inline.
+		-- Line breaks inside a segment's text are honoured; segment
+		-- boundaries still flow inline.
 		local bFirstLine = true;
 		for sLine in tostring(tSegment.sText or ""):gmatch("[^\r\n]+") do
 			if not bFirstLine and (nX > 0) then
-				nX = 0;
-				nY = nY + nLineHeight;
-				nLines = nLines + 1;
+				newLine();
 			end
 			bFirstLine = false;
+			-- The run grows word by word until the next one would overrun.
+			local wRun, sRun, nRun = nil, "", 0;
 			for sWord in sLine:gmatch("%S+") do
-				nIndex = nIndex + 1;
-				local wWord = cControl.addTextWidget({
-					name = RICH_WIDGET_NAME .. nIndex,
-					font = tSegment.sFont or ChatCardsTheme.font("cc_body"),
-					text = sWord,
-					position = "topleft", x = 0, y = 0,
-				});
-				if wWord then
-					if tSegment.sColor then
-						wWord.setColor(tSegment.sColor);
+				if not wRun then
+					wRun = addRun(nSegment, tSegment, sWord);
+					sRun = sWord;
+					nRun = wRun and (wRun.getSize() or 0) or 0;
+					-- A word wider than the card has nowhere better to go
+					-- than the start of a line.
+					if (nX > 0) and ((nX + nRun) > nWidth) then
+						newLine();
 					end
-					local nWordWidth = wWord.getSize() or 0;
-					-- Wrap before a word that would overrun, unless it is the
-					-- first on its line: a word wider than the card has
-					-- nowhere better to go.
-					if (nX > 0) and ((nX + nWordWidth) > nWidth) then
-						nX = 0;
-						nY = nY + nLineHeight;
-						nLines = nLines + 1;
+				else
+					local sTry = sRun .. " " .. sWord;
+					wRun.setText(sTry);
+					local nTry = wRun.getSize() or 0;
+					if (nX + nTry) > nWidth then
+						wRun.setText(sRun);
+						placeRun(nSegment, wRun, nRun);
+						newLine();
+						wRun = addRun(nSegment, tSegment, sWord);
+						sRun = sWord;
+						nRun = wRun and (wRun.getSize() or 0) or 0;
+					else
+						sRun, nRun = sTry, nTry;
 					end
-					-- Widgets are positioned by their centre.
-					wWord.setPosition("topleft",
-						nX + math.floor(nWordWidth / 2),
-						nY + math.floor(nLineHeight / 2));
-					table.insert(tWords, {
-						nSegment = nSegment,
-						sWidget = RICH_WIDGET_NAME .. nIndex,
-						x = nX, y = nY,
-						w = nWordWidth, h = nLineHeight,
-					});
-					nX = nX + nWordWidth + RICH_WORD_GAP;
 				end
+				if not wRun then
+					break;
+				end
+			end
+			if wRun then
+				placeRun(nSegment, wRun, nRun);
 			end
 		end
 	end
 	-- Kept for the link event handlers (onRichTextClick/Hover); a re-render
 	-- replaces it, so any hover tint from the old layout is gone with it.
 	_tRichState[cControl] = { tWords = tWords, tSegments = tSegments or {} };
-	return nTopPad + (nLines * nLineHeight), tWords;
+	return nY + nLineHeight, tWords;
 end
 
 -- Which segment a control-local point is over, from setRichText's word

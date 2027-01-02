@@ -444,3 +444,8 @@ VT323 and IBM Plex Mono for the terminal theme (from Google Fonts, SIL OFL);
 each licence sits next to its fonts in `graphics/fonts/`
 (`LICENSE-NotoSans.txt`, `OFL-*.txt`) and ships in the `.ext`; sizes and colors live in
 each theme's `theme.xml` (and the shared ones in `graphics_chatcards.xml`).
+`Design/gen_action_glyphs.py` added PF2's action symbols (U+0081, 8D, 8F, 90,
+9D) to every one of them, so any card can show them: run it on a font you
+add or update. Their files need names of their own: with one CoreRPG also
+uses (`NotoSans-Regular.ttf`), FG draws CoreRPG's. The modified Plex is named ChatCards Mono, as its reserved
+font name requires.

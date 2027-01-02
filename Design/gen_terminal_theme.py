@@ -47,10 +47,10 @@ TAG_NEGATIVE = (255, 95, 86)    # #FF5F56
 # ----- Fonts: (file, face name, size, colour). VT323's capitals are ~0.8
 # of Noto's at the same size, IBM Plex Mono's run ~1.2x wider: sizes are
 # scaled to keep the cards' line heights and widths close to parchment.
-VT = ("graphics/fonts/VT323-Regular.ttf", "VT323 Regular")
-MONO = ("graphics/fonts/IBMPlexMono-Regular.ttf", "IBM Plex Mono Regular")
-MONO_B = ("graphics/fonts/IBMPlexMono-Bold.ttf", "IBM Plex Mono Bold")
-MONO_I = ("graphics/fonts/IBMPlexMono-Italic.ttf", "IBM Plex Mono Italic")
+VT = ("graphics/fonts/VT323-Regular.ttf", "VT323 CC Regular")
+MONO = ("graphics/fonts/ChatCardsMono-Regular.ttf", "ChatCards Mono Regular")
+MONO_B = ("graphics/fonts/ChatCardsMono-Bold.ttf", "ChatCards Mono Bold")
+MONO_I = ("graphics/fonts/ChatCardsMono-Italic.ttf", "ChatCards Mono Italic")
 FONTS = {
     "cc_name": (*VT, 24, "#66FF88"),
     "cc_headertitle": (*VT, 19, "#2FA84F"),

@@ -83,66 +83,66 @@
 	     fold toggle): keep the theme's colour table in
 	     manager_chatcards_theme.lua in step. -->
 	<font name="cc_name__terminal">
-		<ttf file="graphics/fonts/VT323-Regular.ttf" name="VT323 Regular" size="24" />
+		<ttf file="graphics/fonts/VT323-Regular.ttf" name="VT323 CC Regular" size="24" />
 		<color value="#66FF88" />
 	</font>
 	<!-- Roll-type label inside the result area: muted, sits on the card art -->
 	<font name="cc_headertitle__terminal">
-		<ttf file="graphics/fonts/VT323-Regular.ttf" name="VT323 Regular" size="19" />
+		<ttf file="graphics/fonts/VT323-Regular.ttf" name="VT323 CC Regular" size="19" />
 		<color value="#2FA84F" />
 	</font>
 	<font name="cc_subtitle__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Italic.ttf" name="IBM Plex Mono Italic" size="12" />
+		<ttf file="graphics/fonts/ChatCardsMono-Italic.ttf" name="ChatCards Mono Italic" size="12" />
 		<color value="#E0A030" />
 	</font>
 	<font name="cc_body__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Regular.ttf" name="IBM Plex Mono Regular" size="13" />
+		<ttf file="graphics/fonts/ChatCardsMono-Regular.ttf" name="ChatCards Mono Regular" size="13" />
 		<color value="#8CF5A6" />
 	</font>
 	<font name="cc_bodybold__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Bold.ttf" name="IBM Plex Mono Bold" size="13" />
+		<ttf file="graphics/fonts/ChatCardsMono-Bold.ttf" name="ChatCards Mono Bold" size="13" />
 		<color value="#8CF5A6" />
 	</font>
 	<font name="cc_chip__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Bold.ttf" name="IBM Plex Mono Bold" size="9" />
+		<ttf file="graphics/fonts/ChatCardsMono-Bold.ttf" name="ChatCards Mono Bold" size="9" />
 		<color value="#8CF5A6" />
 	</font>
 	<font name="cc_total__terminal">
-		<ttf file="graphics/fonts/VT323-Regular.ttf" name="VT323 Regular" size="36" />
+		<ttf file="graphics/fonts/VT323-Regular.ttf" name="VT323 CC Regular" size="36" />
 		<color value="#B8FFC8" />
 	</font>
 	<font name="cc_success__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Bold.ttf" name="IBM Plex Mono Bold" size="11" />
+		<ttf file="graphics/fonts/ChatCardsMono-Bold.ttf" name="ChatCards Mono Bold" size="11" />
 		<color value="#33FF66" />
 	</font>
 	<font name="cc_failure__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Bold.ttf" name="IBM Plex Mono Bold" size="11" />
+		<ttf file="graphics/fonts/ChatCardsMono-Bold.ttf" name="ChatCards Mono Bold" size="11" />
 		<color value="#FF5F56" />
 	</font>
 	<font name="cc_outcome__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Bold.ttf" name="IBM Plex Mono Bold" size="11" />
+		<ttf file="graphics/fonts/ChatCardsMono-Bold.ttf" name="ChatCards Mono Bold" size="11" />
 		<color value="#E0A030" />
 	</font>
 	<font name="cc_die__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Bold.ttf" name="IBM Plex Mono Bold" size="11" />
+		<ttf file="graphics/fonts/ChatCardsMono-Bold.ttf" name="ChatCards Mono Bold" size="11" />
 		<color value="#D8FFE0" />
 	</font>
 	<!-- Story / narration text: italic, same colour as the body text. -->
 	<font name="cc_story__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Italic.ttf" name="IBM Plex Mono Italic" size="13" />
+		<ttf file="graphics/fonts/ChatCardsMono-Italic.ttf" name="ChatCards Mono Italic" size="13" />
 		<color value="#8CF5A6" />
 	</font>
 	<!-- Apply banners: same colour as the card body text (#1A1A1A), kept as
 	     its own font so they can be restyled independently. -->
 	<font name="cc_bannertext__terminal">
-		<ttf file="graphics/fonts/VT323-Regular.ttf" name="VT323 Regular" size="19" />
+		<ttf file="graphics/fonts/VT323-Regular.ttf" name="VT323 CC Regular" size="19" />
 		<color value="#8CF5A6" />
 	</font>
 	<!-- The rules text of an effect ("20 light; [D: 1 hour]"), under the effect
 	     card's sentence: a muted mauve of its own, matching the effect card's
 	     art rather than the gold detail lines. -->
 	<font name="cc_effectlogic__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Italic.ttf" name="IBM Plex Mono Italic" size="12" />
+		<ttf file="graphics/fonts/ChatCardsMono-Italic.ttf" name="ChatCards Mono Italic" size="12" />
 		<color value="#E0A030" />
 	</font>
 	<!-- The power card's "Show/Hide description" fold toggle: italic like the
@@ -150,13 +150,13 @@
 	     the "Actions" header. The toggle's script tints it on hover, and
 	     restores the theme's headertitle colour. -->
 	<font name="cc_foldtoggle__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Italic.ttf" name="IBM Plex Mono Italic" size="12" />
+		<ttf file="graphics/fonts/ChatCardsMono-Italic.ttf" name="ChatCards Mono Italic" size="12" />
 		<color value="#2FA84F" />
 	</font>
 	<!-- Engine/system notices: muted italic, so announcements, errors and
 	     turn/effect chatter read as background noise next to the cards. -->
 	<font name="cc_notice__terminal">
-		<ttf file="graphics/fonts/IBMPlexMono-Italic.ttf" name="IBM Plex Mono Italic" size="12" />
+		<ttf file="graphics/fonts/ChatCardsMono-Italic.ttf" name="ChatCards Mono Italic" size="12" />
 		<color value="#4F9F68" />
 	</font>
 </root>

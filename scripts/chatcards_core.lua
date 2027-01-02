@@ -421,9 +421,19 @@ function setPowerDescriptionBuilder(fn)
 	_fPowerDescriptionBuilder = fn;
 end
 
+-- Bold survives as **bold**, which the power card draws
+-- (chatcard_power.lua getDescriptionSegments).
 function flattenFormattedText(s)
-	s = (s or ""):gsub("</p>%s*<p>", "\r"):gsub("<br%s*/?>", "\r"):gsub("</?li>", "\r"):gsub("<[^>]->", "");
-	s = s:gsub("&amp;", "&"):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", "\""):gsub("&#39;", "'");
+	s = (s or ""):gsub("</[ph]>", "\r"):gsub("<br%s*/?>", "\r"):gsub("</?li>", "\r");
+	s = s:gsub("<b>(%s*)([^<]-)(%s*)</b>", function(sBefore, sText, sAfter)
+		return sBefore .. ((sText ~= "") and ("**" .. sText .. "**") or "") .. sAfter;
+	end);
+	s = s:gsub("<[^>]->", "");
+	s = s:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", "\"");
+	s = s:gsub("&#(%d+);", function(sCode)
+		return ChatCardsManager.encodeUTF8(tonumber(sCode));
+	end);
+	s = s:gsub("&amp;", "&");
 	s = s:gsub("\r%s*\r+", "\r");
 	return StringManager.trim(s);
 end
@@ -442,9 +452,7 @@ function getPowerDescription(nodePower)
 	if s == "" then
 		s = DB.getValue(nodePower, "text", "");
 	end
-	s = s:gsub("</p>%s*<p>", "\r"):gsub("<br%s*/?>", "\r"):gsub("<[^>]->", "");
-	s = s:gsub("&amp;", "&"):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", "\""):gsub("&#39;", "'");
-	return StringManager.trim(s);
+	return flattenFormattedText(s);
 end
 
 --

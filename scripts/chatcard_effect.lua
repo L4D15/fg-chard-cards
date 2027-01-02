@@ -17,10 +17,6 @@ local LINE_HEIGHT = 18;
 -- The sentence control's left/right anchors, used to derive its width from the
 -- card's when the control cannot report its own yet.
 local INSET = 17;
--- Only reached if neither the control nor the card knows its width yet (i.e.
--- before the first layout): enough for the sentence to wrap sensibly on the
--- default chat panel, and corrected by the first onFirstLayout/resize.
-local FALLBACK_WIDTH = 300;
 
 local _tData = nil;
 local _nRenderedWidth = nil;
@@ -64,17 +60,7 @@ function renderSentence()
 end
 
 function getSentenceWidth()
-	local nWidth = sentence.getSize();
-	if (nWidth or 0) > 0 then
-		return nWidth;
-	end
-	-- This is a windowclass script, so the window's own methods are globals
-	-- here ("window" only exists in control scripts).
-	local nCardWidth = getSize();
-	if (nCardWidth or 0) > (2 * INSET) then
-		return nCardWidth - (2 * INSET);
-	end
-	return FALLBACK_WIDTH;
+	return ChatCardsManager.getCardTextWidth(self, sentence, INSET);
 end
 
 -- "**Wololo** applies the effect **LIGHT** to **Elara Brightwood**.", or when

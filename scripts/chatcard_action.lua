@@ -12,10 +12,8 @@ local INSET = 5;     -- the card art's shadow border; all content sits inside
 -- first line, in the fonts the body lines use.
 local RESULT_LINE_HEIGHT = 16;
 local RESULT_TOP_PAD = 4;
--- The body's left/right inset (see the windowclass anchors), and its width
--- while neither the card nor the list knows its own yet.
+-- The body's left/right inset (see the windowclass anchors).
 local BODY_INSET = 17;
-local BODY_FALLBACK_WIDTH = 300;
 local BODY_LINE_HEIGHT = 16;
 local BODY_LINE_STEP = 18;   -- between the lines of one wrapped body line
 
@@ -111,39 +109,14 @@ function layoutCard()
 	renderSentence();
 end
 
--- The body's width. Before the first layout the card has none yet, but the
--- list it is in does: starting from that one keeps the first pass right (a
--- list window does not shrink back from a height that was too tall).
+-- The body's width: from the card, not a control, since the name block and
+-- the result are laid out with it.
 function getBodyWidth()
-	local nCardWidth = getSize();
-	if (nCardWidth or 0) <= 0 then
-		nCardWidth = windowlist and windowlist.getSize();
-	end
-	if (nCardWidth or 0) > (2 * BODY_INSET) then
-		return nCardWidth - (2 * BODY_INSET);
-	end
-	return BODY_FALLBACK_WIDTH;
+	return ChatCardsManager.getCardTextWidth(self, nil, BODY_INSET);
 end
 
--- A text's width in a theme font, and the text cut to nMax when given.
-local PROBE_WIDGET = "ccprobe";
 function measureText(sText, sFont, nMax)
-	if sText == "" then
-		return 0, "";
-	end
-	local wProbe = resultbox.addTextWidget({
-		name = PROBE_WIDGET, font = ChatCardsTheme.font(sFont), text = sText,
-		position = "topleft", x = 0, y = 0,
-	});
-	if not wProbe then
-		return 0, sText;
-	end
-	local nWidth = wProbe.getSize() or 0;
-	if nMax then
-		nWidth, sText = ChatCardsManager.fitTextWidget(wProbe, sText, nMax);
-	end
-	wProbe.destroy();
-	return nWidth, sText;
+	return ChatCardsManager.measureText(resultbox, sText, sFont, nMax);
 end
 
 function setFittedValue(cControl, sText, sFont, nMax)

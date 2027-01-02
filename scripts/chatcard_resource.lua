@@ -12,7 +12,6 @@ local LINE_HEIGHT = 18;
 -- The sentence control's left/right anchors, used to derive its width from
 -- the card's before the first layout (see chatcard_effect.lua).
 local INSET = 17;
-local FALLBACK_WIDTH = 300;
 
 -- Must match cc_bodybold_light / cc_bodybold_ink in graphics_chatcards.xml
 -- (the link hover restores a linked name to these).
@@ -253,16 +252,7 @@ function renderSentence()
 end
 
 function getSentenceWidth()
-	local nWidth = sentence.getSize();
-	if (nWidth or 0) > 0 then
-		return nWidth;
-	end
-	-- Windowclass script: the window's own methods are globals here.
-	local nCardWidth = getSize();
-	if (nCardWidth or 0) > (2 * INSET) then
-		return nCardWidth - (2 * INSET);
-	end
-	return FALLBACK_WIDTH;
+	return ChatCardsManager.getCardTextWidth(self, sentence, INSET);
 end
 
 -- "**Adolfoss** has gained **2 hope**" / "**The GM** has spent **1 fear**"
