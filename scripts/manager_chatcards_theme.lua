@@ -34,7 +34,7 @@ local _tThemes = {
 			body = "FF1A1A1A",         -- = cc_body / cc_bodybold
 			link_hover = "FF6E5A2A",   -- the gold of cc_headertitle
 			fold_hover = "FF3B2A12",
-			positive = "FF23692A",
+			positive = "FF2F6010",
 			negative = "FFA32626",
 			-- The die art is white so it can be tinted here: a ~90% shade of
 			-- the neutral pill, so the shapes read against the card.
@@ -107,6 +107,7 @@ local _tClassSkins = {
 	chatcard_turn = { sFrame = "cc_system_card", tFonts = { text = "cc_name", detail = "cc_body" } },
 	chatcard_round = { sFrame = "cc_system_card", tFonts = { text = "cc_bannertext" } },
 	chatcard_effect = { sFrame = "cc_effect_card" },
+	chatcard_hope = { sFrame = "cc_card_hope" },
 	chatcard_resource_system = { sFrame = "cc_system_card" },
 	chatcard_applied = { sFrame = "cc_system_card" },
 	chatcard_announcement = {
@@ -114,7 +115,7 @@ local _tClassSkins = {
 		tFonts = { title = "cc_bodybold", text = "cc_notice", site = "cc_outcome" },
 	},
 	chatcard_notice = { tFonts = { text = "cc_notice" } },
-	chatcard_link = { tFonts = { name = "cc_body" } },
+	chatcard_link = { sFrame = "cc_system_card", tFonts = { name = "cc_body" } },
 	chatcard_story = { sFrame = "cc_card", tFonts = { text = "cc_story" } },
 	chatcard_speech = {
 		sFrame = "cc_card",

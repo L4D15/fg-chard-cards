@@ -30,7 +30,18 @@ RECOLOR = [
     "graphics/frames/cc_tag_neutral.png",
     "graphics/frames/cc_card_button.png",
     "graphics/icons/cc_portrait_cover.png",
+    "graphics/icons/cc_portrait_unknown.png",
+    "graphics/frames/cc_card_hope.png",
 ]
+
+# Art whose darkened colours would not stand out from the card, or would
+# lose their meaning: its source colours and what each becomes; shades in
+# between are blended by lightness.
+TONES = {
+    "cc_tag_neutral.png": [((158, 147, 115), (122, 114, 94)), ((196, 187, 160), (88, 82, 68))],
+    "cc_portrait_unknown.png": [((180, 157, 93), (201, 169, 92)), ((250, 244, 226), (74, 66, 48))],
+    "cc_card_hope.png": [((231, 199, 75), (104, 78, 14))],
+}
 
 # Font colours, parchment -> dark. Must agree with the colour table of the
 # "dark" theme in scripts/manager_chatcards_theme.lua where they overlap.
@@ -54,6 +65,15 @@ def darken(r, g, b):
     return round(r2 * 255), round(g2 * 255), round(b2 * 255)
 
 
+def blend(tones, rgb):
+    light = sum(rgb)
+    for (a, out_a), (b, out_b) in zip(tones, tones[1:]):
+        if light <= sum(b):
+            t = max(0, (light - sum(a)) / (sum(b) - sum(a)))
+            return tuple(round(x + (y - x) * t) for x, y in zip(out_a, out_b))
+    return tones[-1][1]
+
+
 def recolor(src: Path, dst: Path):
     from PIL import Image
 
@@ -67,7 +87,8 @@ def recolor(src: Path, dst: Path):
             # Drop shadows are black at partial alpha: keep them.
             if max(r, g, b) < 24:
                 continue
-            px[x, y] = (*darken(r, g, b), a)
+            tones = TONES.get(src.name)
+            px[x, y] = (*(blend(tones, (r, g, b)) if tones else darken(r, g, b)), a)
     im.save(dst)
 
 

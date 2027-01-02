@@ -32,6 +32,11 @@
 		<bitmap file="graphics/themes/terminal/cc_effect_card.png" />
 		<offset>10,10,10,10</offset>
 	</framedef>
+	<!-- Hope economy card (Daggerheart), gold. -->
+	<framedef name="cc_card_hope__terminal">
+		<bitmap file="graphics/themes/terminal/cc_card_hope.png" />
+		<offset>12,12,12,12</offset>
+	</framedef>
 	<!-- Speech bubble for spoken text. The tail sits in the top 6 rows at
 	     x=6..14, so the LEFT slice (16) must contain it whole or the 9-slice
 	     stretch would smear it, and the TOP slice (10) covers the tail plus

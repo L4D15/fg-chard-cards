@@ -13,10 +13,9 @@ local LINE_HEIGHT = 18;
 -- the card's before the first layout (see chatcard_effect.lua).
 local INSET = 17;
 
--- Must match cc_bodybold_light / cc_bodybold_ink in graphics_chatcards.xml
--- (the link hover restores a linked name to these).
+-- Must match cc_bodybold_light in graphics_chatcards.xml (the link hover
+-- restores a linked name to it).
 local LIGHT_TEXT_COLOR = "FFFFFFFF";
-local INK_TEXT_COLOR = "FF1A1A1A";
 
 local _tData = nil;
 local _nRenderedWidth = nil;
@@ -55,6 +54,9 @@ function setData(t)
 		if applystress then
 			applystress.setLabel(((t.sPromptStress == "1") and bCanApply) and "Clear 1 Stress" or "",
 				false, nil, "button_action_heal_stress");
+			-- Room between the two icons; none when it is the only button.
+			applystress.setAnchor("top", "applyhope", "bottom", "absolute",
+				((t.sPrompt == "1") and bCanApply) and 4 or 0);
 		end
 	end
 	renderSentence();
@@ -72,14 +74,12 @@ function onActionClicked(sName)
 	end
 end
 
--- The rows' text on this card's own art: light on the fear card's indigo,
--- ink on the hope card's gold (the theme's colours would not read there).
+-- The buttons on the fear card's indigo, which is dark in every theme.
 function getCardButtonStyle()
-	local sClass = getClass();
-	if sClass == "chatcard_fear" then
-		return { sFont = "cc_bodybold_light", sColor = LIGHT_TEXT_COLOR, sHoverColor = "FFF9D77A" };
-	elseif sClass == "chatcard_hope" then
-		return { sFont = "cc_bodybold_ink", sColor = INK_TEXT_COLOR, sHoverColor = "FF5C3A00" };
+	if getClass() == "chatcard_fear" then
+		return {
+			sFont = "cc_bodybold_light", sColor = LIGHT_TEXT_COLOR, sHoverColor = "FFF9D77A",
+		};
 	end
 	return nil;
 end
@@ -91,11 +91,11 @@ function updateCard(t)
 	setData(t);
 end
 
--- Card theme changed: only the system variant's fonts are themed, but a
--- redraw is cheap and keeps the three classes on one path.
+-- Card theme changed: draw the sentence and the buttons again.
 function applyTheme()
-	_nRenderedWidth = nil;
-	renderSentence();
+	if _tData then
+		setData(_tData);
+	end
 end
 
 -- Adjacent same-kind merging (offered by ChatCardsManager.addCard to the
@@ -258,19 +258,16 @@ end
 -- "**Adolfoss** has gained **2 hope**" / "**The GM** has spent **1 fear**"
 -- / the prompt "**Adolfoss** has rolled with **fear**" (sVerb "rolled
 -- with", no amount). The GM's fear pool has no actor node, so that name
--- simply stays plain. The fonts follow the windowclass, not the data (the
--- prompt's button re-sets the data but the card keeps its background): the
--- hope and fear cards keep their own art in every card theme, so they use
--- fixed fonts (dark ink on gold, light on indigo); only the system variant
--- follows the theme. Fixed-font names carry their colour so the link hover
--- restores it rather than the theme's body colour.
+-- simply stays plain. The fonts follow
+-- the windowclass, not the data (the prompt's button re-sets the data but
+-- the card keeps its background): the fear card keeps its art in every
+-- theme, so it uses fixed light fonts, and its name carries its colour so
+-- the link hover restores it rather than the theme's body colour.
 function getSentenceSegments()
 	local sClass = getClass();
 	local sBody, sBold, sNameColor;
 	if sClass == "chatcard_fear" then
 		sBody, sBold, sNameColor = "cc_body_light", "cc_bodybold_light", LIGHT_TEXT_COLOR;
-	elseif sClass == "chatcard_hope" then
-		sBody, sBold, sNameColor = "cc_body_ink", "cc_bodybold_ink", INK_TEXT_COLOR;
 	else
 		sBody = ChatCardsTheme.font("cc_body");
 		sBold = ChatCardsTheme.font("cc_bodybold");

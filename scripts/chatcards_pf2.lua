@@ -2042,6 +2042,7 @@ function formatTurnMessage(msg, sText)
 	return true;
 end
 
+local MAX_TURN_EFFECT = 50;
 -- An effect line of the turn notice ("IFT: CUSTOM(Hunt Prey Arabus)*":
 -- with the "shorten effects" option only the first clause, marked '*') by
 -- its display name: the character-sheet ability it comes from ("Hunt
@@ -2049,7 +2050,8 @@ end
 -- Shortened lines can read alike (two effects opening with the same
 -- clause): each takes the first matching effect not taken yet (tUsed).
 function getTurnEffectName(nodeCT, sLine, tUsed)
-	local sCode = sLine:gsub("%*$", "");
+	-- "(Slowed: 1)" is an effect only the GM sees, "IMMUNE: bleed*" a cut one.
+	local sCode = (sLine:match("^%((.*)%)$") or sLine):gsub("%*$", "");
 	for _, nodeEffect in ipairs(nodeCT and UtilityManager.getNodeSortedChildren(nodeCT, "effects") or {}) do
 		local sLabel = DB.getValue(nodeEffect, "label", "");
 		local sPath = DB.getPath(nodeEffect);
@@ -2064,7 +2066,13 @@ function getTurnEffectName(nodeCT, sLine, tUsed)
 			break;
 		end
 	end
-	return describeEffect(sCode, true) or sCode;
+	local sName = describeEffect(sCode, true) or sCode;
+	-- A creature's immunities and weaknesses come as one long effect: its
+	-- first piece, cut as the ruleset's own notice cuts it.
+	if #sName > MAX_TURN_EFFECT then
+		sName = (sName:match("^([^;]+);") or sName) .. "\226\128\166";
+	end
+	return sName;
 end
 
 -- Hero point awards (party sheet) and spending (double-click on the sheet).

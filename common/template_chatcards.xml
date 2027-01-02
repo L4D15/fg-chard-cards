@@ -55,31 +55,30 @@
 	</template>
 
 	<!-- A card's action (an adapter's helper, see
-	     ChatCardsManager.registerCardAction), drawn like a power card's
-	     action row: the action's icon, then its label in bold, no frame.
-	     setLabel(sText, false, nil, sIcon) shows it as a button (hand
-	     cursor, the label tints on hover); setLabel(sText, true[, sColor],
-	     sIcon) as the note that replaces it once done: the same icon, the
-	     outcome text (sColor: a card theme colour token such as
-	     "positive"/"negative", else the muted secondary colour) and a check
-	     mark; setLabel("") collapses it. A release on the button goes to
-	     the window's onActionClicked(sName). Anchor it by its top and one
-	     side: it sizes itself to its content. Returns the height it took. -->
+	     ChatCardsManager.registerCardAction).
+	     setLabel(sText, false, nil, sIcon) shows it as a button in the style of
+	     FG's own sheets and the power card's rows: the action's square icon
+	     and its label in bold, no frame (hand cursor, the label tints on
+	     hover). setLabel(sText, true[, sColor], sIcon) is the note that
+	     replaces it once done: a check where the icon
+	     was, and the outcome text (sColor: a card theme colour token such
+	     as "positive"/"negative", else the muted secondary colour; "pending"
+	     keeps the icon while the outcome is on its way). setLabel("")
+	     collapses it. A release on the button goes to the window's
+	     onActionClicked(sName). Anchor it by its top and one side: it sizes
+	     itself to its content. Returns the height it took. -->
 	<template name="cc_card_button">
 		<genericcontrol>
 			<anchored height="0" width="0" />
 			<script>
 				local ICON_WIDGET = "ccicon";
 				local LABEL_WIDGET = "cclabel";
-				local MARK_WIDGET = "ccmark";
 				-- The power rows' geometry (chatcard_power.lua).
 				local ICON_SIZE = 22;
 				local ROW_H = 24;
 				local TEXT_GAP = 8;
-				local MARK_GAP = 4;
 				local DEFAULT_ICON = "button_roll";
 				local _bButton = false;
-				local _sColor = nil;
 				-- A card on its own art (Daggerheart's hope and fear) gives its
 				-- own font and colours: window.getCardButtonStyle() returns
 				-- { sFont, sColor, sHoverColor } (colours as hex).
@@ -90,7 +89,7 @@
 					return {};
 				end
 				local function clearWidgets()
-					for _, sName in ipairs({ ICON_WIDGET, LABEL_WIDGET, MARK_WIDGET }) do
+					for _, sName in ipairs({ ICON_WIDGET, LABEL_WIDGET }) do
 						local w = findWidget(sName);
 						if w then
 							w.destroy();
@@ -110,44 +109,38 @@
 						return 0;
 					end
 					local yMid = ROW_H / 2;
-					local nX = 0;
-					addBitmapWidget({
-						name = ICON_WIDGET, icon = ((sIcon or "") ~= "") and sIcon or DEFAULT_ICON,
-						position = "topleft", x = ICON_SIZE / 2, y = yMid,
+					local tIcon = {
+						icon = ((sIcon or "") ~= "") and sIcon or DEFAULT_ICON,
 						w = ICON_SIZE, h = ICON_SIZE,
-					});
-					nX = ICON_SIZE + TEXT_GAP;
+					};
+					if bDone and (sColor ~= "pending") then
+						tIcon = { icon = "cc_icon_success", w = 16, h = 13 };
+					end
+					tIcon.name = ICON_WIDGET;
+					tIcon.position = "topleft";
+					tIcon.x = ICON_SIZE / 2;
+					tIcon.y = yMid;
+					addBitmapWidget(tIcon);
+					local nX = ICON_SIZE + TEXT_GAP;
 					local tStyle = getStyle();
 					local wLabel = addTextWidget({
 						name = LABEL_WIDGET, font = tStyle.sFont or ChatCardsTheme.font("cc_bodybold"),
 						text = sText, position = "topleft", x = 0, y = yMid,
 					});
-					if wLabel and tStyle.sColor then
-						wLabel.setColor(tStyle.sColor);
-					end
-					local nW = 0;
 					if wLabel then
-						nW = wLabel.getSize() or 0;
+						local nW = wLabel.getSize() or 0;
 						wLabel.setPosition("topleft", nX + math.floor(nW / 2), yMid);
+						nX = nX + nW;
 					end
-					nX = nX + nW;
 					if bDone then
-						-- Outcome colour when the action reported one, else the
-						-- muted secondary text; a check unless it went badly.
-						_sColor = ((sColor or "") ~= "") and sColor or "headertitle";
 						if wLabel then
-							wLabel.setColor(ChatCardsTheme.color(_sColor));
-						end
-						if sColor ~= "negative" then
-							nX = nX + MARK_GAP;
-							addBitmapWidget({
-								name = MARK_WIDGET, icon = "cc_icon_success",
-								position = "topleft", x = nX + 8, y = yMid, w = 16, h = 13,
-							});
-							nX = nX + 16;
+							local bToken = ((sColor or "") ~= "") and (sColor ~= "pending");
+							wLabel.setColor(ChatCardsTheme.color(bToken and sColor or "headertitle"));
 						end
 					else
-						_sColor = "body";
+						if wLabel and tStyle.sColor then
+							wLabel.setColor(tStyle.sColor);
+						end
 						setHoverCursor("hand");
 						_bButton = true;
 					end

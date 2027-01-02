@@ -834,15 +834,11 @@ function getHealTags(t)
 	return getClauseTypeTags(t.rRoll);
 end
 
--- The duality outcome as pills: which die won, and the doubles crit. The
--- outcome slot in the result box keeps the short Success/Failure word, so
--- the flavour lives here.
+-- The duality outcome as a pill: which die won. The outcome slot in the
+-- result box keeps the short word (Success, Failure, Critical!).
 function getDualityTags(t)
 	local rRoll = t.rRoll or {};
 	local tTags = {};
-	if rRoll.bCritical or (rRoll.sResult == "crit") then
-		table.insert(tTags, { sText = "Critical!" });
-	end
 	if rRoll.sDuality == "hope" then
 		table.insert(tTags, { sText = "Hope", sStyle = "positive" });
 	elseif rRoll.sDuality == "fear" then

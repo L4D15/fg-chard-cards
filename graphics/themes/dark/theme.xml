@@ -32,6 +32,11 @@
 		<bitmap file="graphics/themes/dark/cc_effect_card.png" />
 		<offset>10,10,10,10</offset>
 	</framedef>
+	<!-- Hope economy card (Daggerheart), gold. -->
+	<framedef name="cc_card_hope__dark">
+		<bitmap file="graphics/themes/dark/cc_card_hope.png" />
+		<offset>12,12,12,12</offset>
+	</framedef>
 	<!-- Speech bubble for spoken text. The tail sits in the top 6 rows at
 	     x=6..14, so the LEFT slice (16) must contain it whole or the 9-slice
 	     stretch would smear it, and the TOP slice (10) covers the tail plus
@@ -76,7 +81,7 @@
 	     the 40px portraits do; a theme can fill the box to share the
 	     card's corner instead. -->
 	<icon name="cc_portrait_gm__dark" file="graphics/icons/cc_portrait_gm.png" />
-	<icon name="cc_portrait_unknown__dark" file="graphics/icons/cc_portrait_unknown.png" />
+	<icon name="cc_portrait_unknown__dark" file="graphics/themes/dark/cc_portrait_unknown.png" />
 
 	<!-- ===== FONTS ===== -->
 	<!-- Colours set from Lua mirror some of these (link hover restores, the

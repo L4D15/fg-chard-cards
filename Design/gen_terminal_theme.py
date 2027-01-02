@@ -206,6 +206,8 @@ def build_images():
         "graphics/frames/cc_card.png": phosphor_frame(CARD_FILL, BORDER, PHOSPHOR),
         "graphics/frames/cc_system_card.png": phosphor_frame(SYSTEM_FILL, BORDER_DIM, PHOSPHOR),
         "graphics/frames/cc_effect_card.png": phosphor_frame(EFFECT_FILL, AMBER_BORDER, AMBER),
+        # Daggerheart's hope, in full amber.
+        "graphics/frames/cc_card_hope.png": phosphor_frame((58, 42, 6), AMBER, AMBER),
         "graphics/frames/cc_speak_area.png": speech_bubble(),
         "graphics/frames/cc_tag_neutral.png": masked("graphics/frames/cc_tag_neutral.png", TAG_NEUTRAL, BORDER),
         # Square-cornered tile, outlined in full phosphor: a button, not a pill.

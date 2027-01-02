@@ -273,7 +273,7 @@ local function getActionState(sSpec)
 		return "done", tState.sDone, tState.sStyle;
 	end
 	if tState.bPending then
-		return "pending", ChatCardsManager.getCardActionPendingLabel(sSpec, _tData);
+		return "pending", ChatCardsManager.getCardActionPendingLabel(sSpec, _tData), "pending";
 	end
 	if ChatCardsManager.isCardActionDone(sSpec, _tData) then
 		return "done", ChatCardsManager.getCardActionDoneLabel(sSpec, _tData);
