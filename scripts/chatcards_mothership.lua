@@ -161,6 +161,8 @@ local _tSpanish = {
 	["Unknown effect"] = "Efecto desconocido",
 	["It's %s's turn"] = "Le toca a %s",
 	["Rolled by %s"] = "Tirada de %s",
+	["Show all %d dice"] = "Ver los %d dados",
+	["Show fewer dice"] = "Ver menos dados",
 	["Used by %s"] = "Usado por %s",
 	["Sent by %s"] = "Enviado por %s",
 

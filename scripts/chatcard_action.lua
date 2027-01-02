@@ -5,7 +5,8 @@
 
 local GLYPH = 22;    -- die glyph size
 local GAP = 2;       -- spacing between glyphs
-local MAX_BESIDE = 8;   -- most dice shown beside the total, in two rows
+local MAX_BESIDE = 4;   -- most dice shown beside the total, in one row
+local MIN_BESIDE = 2;   -- ... and fewest, when the title needs the room
 local INSET = 5;     -- the card art's shadow border; all content sits inside
 
 -- Result-list rendering (table rolls): body-line height plus a gap above the
@@ -33,6 +34,8 @@ local OUTCOME_SLACK = 6;     -- what a string control keeps beside its text
 -- pass: body/modifier lines and die glyphs.
 local LINE_WIDGET = "ccline";
 local DIE_WIDGET = "ccdie";
+local VALUE_WIDGET = "ccvalue";
+local CHIP_GAP = 6;
 
 -- No weak tables in FG's sandbox: the manager's link state is released by
 -- hand when the card closes.
@@ -57,7 +60,15 @@ local _tResults = nil;
 local _nRenderedWidth = nil;
 local _nResultsHeight = 0;
 local _nLeftBase = 0;
+local _nLine1Width = 0;
+local _tChipControls = nil;
+-- Nothing under the header; whether it has an outcome.
+local _bBare = false;
+local _bOutcome = false;
 local _bChips = false;
+-- All the dice shown, in rows under the header (per client; see onMoreDice).
+local _bDiceOpen = false;
+local _nBeside = MAX_BESIDE;
 local _nBodyWidth = nil;
 local _tData = nil;
 
@@ -78,6 +89,11 @@ function setData(t)
 	outcome.setValue(sOutcome);
 	outcome.setAnchoredHeight((sOutcome ~= "") and 16 or 0);
 
+	-- What was rolled ("2d12+2 vs 15"), on the dice and the result.
+	for _, cControl in ipairs({ resultbox, diceresults, total, outcome }) do
+		cControl.setTooltipText(t.sFormula or "");
+	end
+
 	_tResults = decodeResults(t);
 	layoutCard();
 	refreshMenu();
@@ -89,20 +105,51 @@ end
 function layoutCard()
 	local t = _tData;
 	_nBodyWidth = getBodyWidth();
-	local nPush, nBoxWidth = layoutResultBox(t);
-
-	-- The name and the roll type end where the result starts.
-	local nNameWidth = _nBodyWidth + BODY_INSET - NAME_LEFT - nBoxWidth - 8;
+	-- The name and the roll type end where the result starts; where they
+	-- would be cut, the dice give way.
+	local nName = measureText(t.sName or "", "cc_name");
+	local nTitle = measureText(t.sTitle or "", "cc_headertitle");
+	local nNeeded = math.max(nName, nTitle);
+	local nPush, nBoxWidth, nNameWidth;
+	_nBeside = MAX_BESIDE + 1;
+	repeat
+		_nBeside = _nBeside - 1;
+		nPush, nBoxWidth = layoutResultBox(t);
+		nNameWidth = _nBodyWidth + BODY_INSET - NAME_LEFT - nBoxWidth - 8;
+	until (nNameWidth >= nNeeded) or (_nBeside <= MIN_BESIDE);
 	setFittedValue(name, t.sName or "", "cc_name", nNameWidth, ChatCardsManager.getUserNote(t, "Rolled by %s"));
-	setFittedValue(title, t.sTitle or "", "cc_headertitle", nNameWidth);
+	local sLifted = drawTitle(t, nNameWidth);
 
-	-- Left column above the results, mirroring the windowclass anchors: the
-	-- header (its slot ends under the 44px avatar), then 4 + line1, + 2 +
-	-- line2.
-	line1.setAnchor("top", "headerend", "bottom", "absolute", 4 + nPush);
-	local nLine1, nLine2;
-	nLine1, nLine2, _bChips = renderBody(t);
-	_nLeftBase = INSET + HEADER_HEIGHT + nPush + 4 + nLine1 + 2 + nLine2;
+	-- Left column above the results: the header (its slot ends under the
+	-- 44px avatar), then line1 and line2. What is empty takes no room, so a
+	-- plain roll is just its header.
+	local nLine1, nLine2, nChips = renderBody(t, sLifted);
+	_bChips = (nChips > 0);
+	local bLines = (nLine1 > 0) or (nLine2 > 0) or (#_tResults > 0);
+	local nTop = bLines and 4 or (_bChips and 2 or 0);
+	local nBetween = ((nLine1 > 0) and (nLine2 > 0)) and 2 or 0;
+	local nChipTop = (bLines and _bChips) and 2 or 0;
+	line1.setAnchor("top", "headerend", "bottom", "absolute", nPush + nTop);
+	line2.setAnchor("top", "line1", "bottom", "absolute", nBetween);
+	_nLeftBase = INSET + HEADER_HEIGHT + nPush + nTop + nLine1 + nBetween + nLine2 + nChipTop;
+	-- A short first line with nothing under it shares its row with the chips.
+	local bBeside = _bChips and (nLine1 == BODY_LINE_HEIGHT) and (nLine2 == 0) and (#_tResults == 0)
+		and ((_nLine1Width + CHIP_GAP + 4 + nChips) <= _nBodyWidth);
+	for i, cChip in ipairs(_tChipControls) do
+		if bBeside then
+			cChip.setAnchor("top", "line1", "top", "absolute", 1);
+		else
+			cChip.setAnchor("top", "results", "bottom", "absolute", nChipTop);
+		end
+		if i == 1 then
+			cChip.setAnchor("left", "line1", "left", "absolute", bBeside and (_nLine1Width + CHIP_GAP + 4) or 0);
+		end
+	end
+	if bBeside then
+		_bChips = false;
+	end
+	_bBare = not bLines and not _bChips and (nPush == 0);
+	_bOutcome = ((t.sOutcome or "") ~= "");
 
 	renderAction();
 	_nResultsHeight = 0;
@@ -132,6 +179,75 @@ function setFittedValue(cControl, sText, sFont, nMax, sNote)
 		table.insert(tTooltip, sNote);
 	end
 	cControl.setTooltipText(table.concat(tTooltip, "\n"));
+end
+
+-- The roll's title takes its one modifier or its formula in, so those need
+-- no line of their own: "Fortitude Save +5", and a weapon or a power by its
+-- name ("Greatsword +9", "Bolt Beacon d8+2") where the card's outcome or dice
+-- already say it is an attack, damage or healing. A list of modifiers, or a
+-- text too long for the header, stays in the body. Returns the field it took.
+local _tPlainTitles = { ["Damage"] = true, ["Damage Roll"] = true, ["Healing"] = true };
+function drawTitle(t, nMax)
+	ChatCardsManager.clearNamedWidgets(title, VALUE_WIDGET);
+	local sTitle = t.sTitle or "";
+	local sName, sValue, sField = getTitleDetail(t);
+	if sName then
+		local sShown = sTitle;
+		if (sName ~= "") and (sName ~= ChatCardsManager.text("Modifier")) and (sName ~= "Base")
+				and not sTitle:lower():find(sName:lower(), 1, true) then
+			if (t.sCardType == "attack") or _tPlainTitles[sTitle] then
+				sShown = sName;
+			else
+				sShown = sTitle .. ": " .. sName;
+			end
+		end
+		local nShown = measureText(sShown, "cc_headertitle");
+		local nValue = measureText(sValue, "cc_body");
+		if (nShown + 4 + nValue) <= nMax then
+			title.setValue(sShown);
+			title.setTooltipText((sShown ~= sTitle) and sTitle or "");
+			if sValue ~= "" then
+				title.addTextWidget({
+					name = VALUE_WIDGET .. "1", font = ChatCardsTheme.font("cc_body"), text = sValue,
+					position = "topleft", x = nShown + 4 + math.floor(nValue / 2), y = 9,
+				});
+			end
+			return sField;
+		end
+	end
+	setFittedValue(title, sTitle, "cc_headertitle", nMax);
+	return nil;
+end
+
+-- What could go in the title: a name, its value ("+9", "d8+2", or "") and the
+-- field both come from; nil when the card has no such single detail.
+function getTitleDetail(t)
+	local sLine2, sFormula = t.sLine2 or "", t.sFormula or "";
+	if ((t.sCardType == "damage") or (t.sCardType == "heal")) and (sFormula ~= "")
+			and (sLine2:sub(-#sFormula) == sFormula) then
+		return StringManager.trim(sLine2:sub(1, -#sFormula - 1)), sFormula, "sLine2";
+	end
+	local tMods = ChatCardsManager.decodeTags(t.sMods or "");
+	local sText, sField;
+	if #tMods == 1 then
+		-- A coloured one is a bonus or penalty, not the roll's own.
+		if (tMods[1].sStyle or "") ~= "" then
+			return nil;
+		end
+		sText, sField = tMods[1].sText, "sMods";
+	elseif (#tMods == 0) and (sLine2 == "") then
+		sText, sField = t.sLine1 or "", "sLine1";
+	else
+		return nil;
+	end
+	local sName, sValue = sText:match("^(.-)%s*([%+%-][%dd]%w*)$");
+	if sName and not sName:find(":", 1, true) then
+		return sName, sValue, sField;
+	end
+	if (sField == "sMods") and (t.sCardType == "attack") then
+		return sText, "", sField;
+	end
+	return nil;
 end
 
 -- What an outcome says: "positive", "negative" or "" (Damage, DC), and
@@ -180,20 +296,17 @@ function drawOutcome(sOutcome)
 	return nWidth + (bCritical and (2 * nPad - OUTCOME_SLACK) or 0);
 end
 
--- Dice, total and outcome in the header's corner; a roll with more dice
--- than fit there gets them in rows of their own under the header. Returns
--- how far those push the body down, and the corner's width.
+-- Dice, total and outcome in the header's corner. A roll with more dice than
+-- fit in one row shows the first ones and a "+"; pressing
+-- that puts them all in rows under the header. Returns how far those push
+-- the body down, and the corner's width.
 function layoutResultBox(t)
-	local nDiceWidth, nDiceHeight, nDiceRows, bBeside = setDiceResults(t.sDice or "");
+	local nDiceWidth, nDiceHeight, bBeside, nMoreWidth = setDiceResults(t.sDice or "");
 	local bOutcome = ((t.sOutcome or "") ~= "");
 	-- The string controls keep a few pixels to themselves.
 	local nTotalWidth = measureText(t.sTotal or "", "cc_total") + 6;
 	local nOutcomeWidth = drawOutcome(t.sOutcome or "");
-	-- A second row of dice reaches down to the outcome: clear that as well.
-	if bBeside and (nDiceRows > 1) then
-		nTotalWidth = math.max(nTotalWidth, nOutcomeWidth);
-	end
-	local nRowWidth = nTotalWidth;
+	local nRowWidth = nTotalWidth + nMoreWidth;
 	if bBeside and (nDiceWidth > 0) then
 		nRowWidth = nRowWidth + 4 + nDiceWidth;
 	end
@@ -202,8 +315,8 @@ function layoutResultBox(t)
 	local nTotalTop = math.floor((HEADER_HEIGHT - TOTAL_HEIGHT - (bOutcome and OUTCOME_HEIGHT or 0)) / 2);
 	local nDiceTop = HEADER_HEIGHT + 4;
 	if bBeside then
-		-- One row sits level with the number, two fill the header.
-		nDiceTop = (nDiceRows > 1) and 2 or (nTotalTop + math.floor((TOTAL_HEIGHT - nDiceHeight) / 2));
+		-- Level with the number.
+		nDiceTop = nTotalTop + math.floor((TOTAL_HEIGHT - nDiceHeight) / 2);
 	end
 
 	resultbox.setAnchoredWidth(nBoxWidth);
@@ -211,8 +324,9 @@ function layoutResultBox(t)
 	total.setAnchoredWidth(nTotalWidth);
 	total.setAnchor("top", "resultbox", "top", "absolute", nTotalTop);
 	diceresults.setAnchor("top", "resultbox", "top", "absolute", nDiceTop);
+	moredice.setAnchor("top", "resultbox", "top", "absolute", nTotalTop + math.floor((TOTAL_HEIGHT - GLYPH) / 2));
 	if bBeside then
-		diceresults.setAnchor("right", "total", "left", "absolute", -4);
+		diceresults.setAnchor("right", "total", "left", "absolute", -4 - nMoreWidth);
 	else
 		diceresults.setAnchor("right", "resultbox", "right", "absolute", 0);
 	end
@@ -421,11 +535,17 @@ end
 -- don't inflate the card height; the card then hugs whichever column is
 -- actually taller) and chips. Re-runnable: each part
 -- drops its previous widgets first, and the same data gives the same sizes.
-function renderBody(t)
-	local nLine1 = setBodyLine(line1, t.sLine1 or "");
-	local nLine2 = setModifierLine(line2, t.sMods or "");
+-- sLifted: the field the title already shows. Returns the lines' heights and
+-- the chip row's width.
+function renderBody(t, sLifted)
+	local function get(sField)
+		return (sField ~= sLifted) and t[sField] or "";
+	end
+	local nLine1, nWidth = setBodyLine(line1, get("sLine1"));
+	_nLine1Width = nWidth;
+	local nLine2 = setModifierLine(line2, get("sMods"));
 	if nLine2 == 0 then
-		nLine2 = setBodyLine(line2, t.sLine2 or "");
+		nLine2 = setBodyLine(line2, get("sLine2"));
 	end
 
 	return nLine1, nLine2, setTags(t.sTags or "");
@@ -442,8 +562,17 @@ end
 -- Re-run whenever the results re-render: their height depends on the card's
 -- width.
 function updateCardHeight()
-	-- ... + results, + 2 + chips, + action row, + bottom pad.
-	local nNeeds = _nLeftBase + _nResultsHeight + 2
+	-- Only a header: the avatar down to the card's edge (an outcome, on its
+	-- pill, needs the slot's last pixels).
+	if _bBare and (_nActionHeight == 0) then
+		local nBottom = _bOutcome and 6 or 3;
+		sizer.setAnchoredHeight(nBottom);
+		cardheight.setAnchoredHeight(HEADER_HEIGHT + nBottom - INSET);
+		return;
+	end
+	sizer.setAnchoredHeight(9);
+	-- ... + results, + chips, + action row, + bottom pad.
+	local nNeeds = _nLeftBase + _nResultsHeight
 		+ (_bChips and 14 or 0) + _nActionHeight
 		+ ((_nActionHeight > 0) and ACTION_BOTTOM_PAD or 4) + INSET;
 	-- The sum above assumes the header's nominal heights; a theme with
@@ -602,13 +731,13 @@ end
 
 -- Fill a body line ("Target: Elara (AC 13)"): the "Label:" part in bold and
 -- the value after it in the regular body font, wrapped to the card's width.
--- Returns the height used. Widgets are positioned by their centre, so each
--- is measured first.
+-- Returns the height used and the last line's width. Widgets are positioned
+-- by their centre, so each is measured first.
 function setBodyLine(cLine, sText)
 	ChatCardsManager.clearNamedWidgets(cLine, LINE_WIDGET);
 	if sText == "" then
 		cLine.setAnchoredHeight(0);
-		return 0;
+		return 0, 0;
 	end
 
 	-- Lines without a "Label:" prefix render entirely in the body font
@@ -647,29 +776,30 @@ function setBodyLine(cLine, sText)
 	end
 	if sLine ~= "" then
 		add(sLine, "cc_body", nLine);
+		nX = nX + nLine;
 	end
 	cLine.setAnchoredHeight(nY + BODY_LINE_HEIGHT);
-	return nY + BODY_LINE_HEIGHT;
+	return nY + BODY_LINE_HEIGHT, nX;
 end
 
 -- Fill the pill controls from the card's encoded tag list. Slots are filled
 -- in order (empty ones collapse, and the row is a single line), so a
 -- provider should return its most important tags first; anything past the
--- last slot is dropped. Returns whether any tag was shown.
-local _tChipControls = nil;
+-- last slot is dropped. Returns the width of the row, 0 without tags.
 
 function setTags(sTags)
 	_tChipControls = _tChipControls or { chip1, chip2, chip3, chip4, chip5, chip6 };
 	local tTags = ChatCardsManager.decodeTags(sTags);
+	local nWidth = 0;
 	for i, cChip in ipairs(_tChipControls) do
 		local tTag = tTags[i];
 		if tTag then
-			cChip.setText(tTag.sText, tTag.sStyle);
+			nWidth = nWidth + ((i > 1) and CHIP_GAP or 0) + (cChip.setText(tTag.sText, tTag.sStyle) or 0);
 		else
 			cChip.setText("", nil);
 		end
 	end
-	return #tTags > 0;
+	return nWidth;
 end
 
 -- Modifier row: segments encoded by the ruleset ("Crossbow, Light +3;Bless
@@ -778,9 +908,10 @@ end
 -- as rows of black die silhouettes (native chat style) with the rolled
 -- number on top. The roll modifier is not shown here — the card's
 -- modifier list itemizes it in more detail. Dropped dice are dimmed the
--- same way native chat dims them. Up to three sit in one row and up to
--- eight in two, beside the total; more take the card's width. Returns the
--- width and height used, the rows, and whether they go beside the total.
+-- same way native chat dims them. Up to _nBeside sit beside the total; of
+-- more, the first ones, with a "+" in the last one's place, or all of them
+-- in rows under the header once that is pressed. Returns the width and
+-- height used, whether the dice go beside the total, and the "+"'s width.
 function setDiceResults(sDice)
 	ChatCardsManager.clearNamedWidgets(diceresults, DIE_WIDGET);
 	local tItems = {};
@@ -796,18 +927,25 @@ function setDiceResults(sDice)
 	end
 
 	local nCount = #tItems;
+	local bMany = (nCount > _nBeside);
+	local nMoreWidth = setMoreDice(bMany and nCount or 0);
 	if nCount == 0 then
 		diceresults.setAnchoredWidth(0);
 		diceresults.setAnchoredHeight(0);
-		return 0, 0, 0, true;
+		return 0, 0, true, 0;
 	end
 
-	local bBeside = (nCount <= MAX_BESIDE);
-	local nPerRow = (nCount <= 3) and nCount or math.ceil(nCount / 2);
-	if not bBeside then
+	local bBeside = not (bMany and _bDiceOpen);
+	local nPerRow;
+	if bBeside then
+		while bMany and (#tItems >= _nBeside) do
+			table.remove(tItems);
+		end
+		nPerRow = #tItems;
+	else
 		nPerRow = math.min(nCount, math.max(1, math.floor((_nBodyWidth + GAP) / (GLYPH + GAP))));
 	end
-	local nRows = math.ceil(nCount / nPerRow);
+	local nRows = math.ceil(#tItems / nPerRow);
 	local nWidth = bBeside and ((nPerRow * (GLYPH + GAP)) - GAP) or _nBodyWidth;
 	local nHeight = (nRows * (GLYPH + GAP)) - GAP;
 	diceresults.setAnchoredWidth(nWidth);
@@ -816,11 +954,6 @@ function setDiceResults(sDice)
 	for i, tItem in ipairs(tItems) do
 		local nRow = math.floor((i - 1) / nPerRow);
 		local nCol = (i - 1) % nPerRow;
-		local nInRow = math.min(nCount - (nRow * nPerRow), nPerRow);
-		-- Against the total when beside it, else from the left like the body.
-		if bBeside then
-			nCol = nCol + nPerRow - nInRow;
-		end
 		local x = (nCol * (GLYPH + GAP)) + (GLYPH / 2);
 		local y = (nRow * (GLYPH + GAP)) + (GLYPH / 2);
 
@@ -842,5 +975,47 @@ function setDiceResults(sDice)
 			wText.setColor(ChatCardsTheme.color("die_label_dropped"));
 		end
 	end
-	return nWidth, nHeight, nRows, bBeside;
+	return nWidth, nHeight, bBeside, nMoreWidth;
+end
+
+-- The "+" beside the total of a roll with more dice than fit (nCount, 0 when
+-- they do): a die-sized square, a minus sign while they all show. No number
+-- on it, since "+2" beside dice reads as a modifier: that is in the tooltip.
+-- Returns the width it takes.
+local MORE_WIDGET = "ccmore";
+function setMoreDice(nCount)
+	ChatCardsManager.clearNamedWidgets(moredice, MORE_WIDGET);
+	moredice.setVisible(nCount > 0);
+	moredice.setAnchoredWidth((nCount > 0) and GLYPH or 0);
+	if nCount == 0 then
+		return 0;
+	end
+	local wTile = moredice.addBitmapWidget({
+		name = MORE_WIDGET .. "1", icon = "cc_die_d6", position = "topleft",
+		x = GLYPH / 2, y = GLYPH / 2, w = GLYPH, h = GLYPH,
+	});
+	if wTile then
+		wTile.setColor(ChatCardsTheme.color("die_dropped"));
+	end
+	moredice.addTextWidget({
+		name = MORE_WIDGET .. "2", font = ChatCardsTheme.font("cc_outcome"),
+		text = _bDiceOpen and "\226\136\146" or "+", position = "topleft",
+		x = GLYPH / 2, y = GLYPH / 2,
+	});
+	moredice.setTooltipText(_bDiceOpen and ChatCardsManager.text("Show fewer dice")
+		or string.format(ChatCardsManager.text("Show all %d dice"), nCount));
+	onMoreDiceHover(false);
+	return GLYPH + GAP;
+end
+
+function onMoreDiceHover(bOver)
+	local w = moredice.findWidget(MORE_WIDGET .. "2");
+	if w then
+		w.setColor(ChatCardsTheme.color(bOver and "title" or "name"));
+	end
+end
+
+function onMoreDice()
+	_bDiceOpen = not _bDiceOpen;
+	layoutCard();
 end

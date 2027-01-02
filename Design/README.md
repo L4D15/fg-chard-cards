@@ -522,6 +522,17 @@ the message's own chat asset and fall back to a name lookup with
 - **Header.** The roll's title is the gold line; who rolled is the name's
   tooltip. A critical's outcome sits on a pill and tints the total; damage
   and healing amounts are red and green; a turn shows its portrait.
+- **Roll cards keep one height.** Beside the total goes one row of dice, four
+  at most; with more, the first ones and a "+" tile that unfolds them all
+  under the header, per client (no count on it: "+2" beside dice reads as a
+  modifier). Fewer show where the title would be cut.
+- **The formula is a tooltip** ("2d12+2 vs 15") on the dice, the total and
+  the outcome: secondary, but always there.
+- **The title takes the single modifier or the formula** ("Fortitude Save
+  +5", "Bolt Beacon d8+2"); several modifiers, or a text that does not fit,
+  stay in the body. Empty lines take no room, and a lone short line shares
+  its row with the pills. Coloured edges per card type were mocked up and
+  passed over for this plainer version.
 - **Links** sit on a system card: the theme's text may not read on FG's own
   chat box.
 

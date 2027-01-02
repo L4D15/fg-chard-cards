@@ -102,6 +102,9 @@ commits, commit messages prefixed with the branch name).
   text, tooltip and roll; `PowerActionManagerCore` by default) and
   `setPowerDescriptionBuilder` (the folded description from the system's
   own fields), `setPowerNameFormatter` (how a stored power name shows).
+  Adapters keep sending `sMods`, `sLine2` and `sDice` whole: the action
+  card moves a single modifier or the damage formula into the title
+  (`getTitleDetail`) and folds the dice that do not fit (`setDiceResults`).
   The cards' header reads actor name, then what was rolled or used (the
   title). Who rolled (`sSub`) is the name's tooltip
   (`ChatCardsManager.getUserNote`), and only when it adds something: not for

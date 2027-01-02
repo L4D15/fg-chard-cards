@@ -926,6 +926,31 @@
 					end
 				</script>
 			</genericcontrol>
+			<!-- "+": there are dice that do not fit beside the total; pressing it
+			     shows them all under the header (setMoreDice). -->
+			<genericcontrol name="moredice">
+				<anchored width="0" height="22">
+					<top parent="resultbox" anchor="top" offset="0" />
+					<right parent="total" anchor="left" offset="-4" />
+				</anchored>
+				<script>
+					function onInit()
+						setHoverCursor("hand");
+					end
+					function onHover(bOver)
+						window.onMoreDiceHover(bOver);
+					end
+					function onClickDown(nButton, x, y)
+						return (nButton == 1);
+					end
+					function onClickRelease(nButton, x, y)
+						if nButton == 1 then
+							window.onMoreDice();
+						end
+						return true;
+					end
+				</script>
+			</genericcontrol>
 			<stringcontrol name="outcome">
 				<anchored height="16">
 					<top parent="total" anchor="bottom" offset="-4" />
