@@ -736,7 +736,7 @@
 		</sheetdata>
 	</windowclass>
 
-	<!-- Speech / emote / OOC: portrait, name, framed text body -->
+	<!-- Speech / emote / OOC / whisper: portrait, name, text -->
 	<windowclass name="chatcard_speech">
 		<frame>cc_card</frame>
 		<script>
@@ -745,7 +745,7 @@
 			-- its own header off the screen.
 			local MAX_MESSAGES = 12;
 			local MAX_LENGTH = 1000;
-			local SPEAKER_FIELDS = { "sName", "sSub", "sMode", "sActorNode", "sIconAsset", "sTokenAsset" };
+			local SPEAKER_FIELDS = { "sName", "sSub", "sMode", "sTo", "sActorNode", "sIconAsset", "sTokenAsset" };
 			local _tData = {};
 			local _nMessages = 1;
 
@@ -768,8 +768,37 @@
 				text.setValue(sText);
 				return true;
 			end
+			-- What is not said aloud at the table carries a tag after the
+			-- name, and a whisper the effect cards' tinted art as well, so
+			-- nobody answers it in the open by mistake.
+			local function drawMode()
+				local sTag = "";
+				if _tData.sMode == "whisper" then
+					sTag = ChatCardsManager.text("Whisper");
+					if (_tData.sTo or "") ~= "" then
+						sTag = string.format(ChatCardsManager.text("Whisper to %s"), _tData.sTo);
+					end
+					setFrame(ChatCardsTheme.frame("cc_effect_card"));
+				elseif _tData.sMode == "ooc" then
+					sTag = ChatCardsManager.text("Out of character");
+				end
+				modetag.setText(sTag, "neutral");
+				-- The bubble is for words said: an emote goes without it, in
+				-- the narration's italics.
+				if _tData.sMode == "emote" then
+					text.setFrame(nil);
+					text.setFont(ChatCardsTheme.font("cc_story"));
+				else
+					text.setFrame(ChatCardsTheme.frame("cc_speak_area"), 13, 4, 8, 5);
+				end
+			end
+			-- After the theme has set the class's own frame and fonts.
+			function applyTheme()
+				drawMode();
+			end
 			function setData(t)
 				_tData = t;
+				drawMode();
 				name.setValue(t.sName or "");
 				ChatCardsManager.setActorNameLink(name, t.sActorNode);
 				name.setTooltipText(ChatCardsManager.getUserNote(t, "Sent by %s"));
@@ -791,38 +820,43 @@
 			<cc_portrait_frame name="portraitframe">
 				<anchored position="insidetopleft" offset="5,5" />
 			</cc_portrait_frame>
-			<!-- Header row: no background frame (the card art carries the
-			     styling); inset by the art's 5px shadow. -->
-			<genericcontrol name="namebar">
-				<anchored height="16">
-					<top offset="16" />
-					<left offset="49" />
-					<right offset="-5" />
-				</anchored>
-			</genericcontrol>
+			<!-- Everything sits beside the avatar: the name, with the mode
+			     tag after it, and the speech bubble under them, its tail
+			     pointing left at the avatar. A short line takes little more
+			     height than the avatar. -->
 			<cc_name_link name="name">
-				<anchored to="namebar" position="insidetopleft" offset="10,2" />
+				<anchored>
+					<top offset="6" />
+					<left offset="63" />
+				</anchored>
 			</cc_name_link>
-			<!-- Speech bubble. Anchored to the avatar's bottom because the tail
-			     points up at it: the frame extends 12px above this control, 6 of
-			     which are the tail, so the bubble's top edge lands just below
-			     the avatar. Its other three edges sit exactly on the card
-			     art's body edges (frame reaches 8px sideways and 6px below
-			     this control, the card art is inset 5px), so at the bottom
-			     the bubble's own border is the card's border. -->
+			<!-- Whisper / out of character (drawMode) -->
+			<cc_chip name="modetag">
+				<anchored>
+					<top parent="name" offset="2" />
+					<left parent="name" anchor="right" offset="8" />
+				</anchored>
+			</cc_chip>
+			<!-- The frame reaches 13px left of the text (5 are the tail) and
+			     8px right and 5px below it, where the card art's body ends (it
+			     is inset 5px): there the bubble's border is the card's. Set
+			     from Lua too (drawMode). -->
 			<stringcontrol name="text">
 				<anchored>
-					<top parent="portraitframe" anchor="bottom" offset="14" />
-					<left offset="13" />
+					<top parent="name" anchor="bottom" offset="5" />
+					<left offset="63" />
 					<right offset="-13" />
 				</anchored>
 				<font>cc_body</font>
-				<frame name="cc_speak_area" offset="8,12,8,6" />
+				<frame name="cc_speak_area" offset="13,4,8,5" />
 				<multilinespacing>19</multilinespacing>
 				<readonly />
 			</stringcontrol>
 			<genericcontrol name="sizer">
-				<anchored to="text" position="belowleft" height="11" width="1" />
+				<anchored to="text" position="belowleft" height="10" width="1" />
+			</genericcontrol>
+			<genericcontrol name="avatarsizer">
+				<anchored to="portraitframe" position="belowleft" height="7" width="1" />
 			</genericcontrol>
 		</sheetdata>
 	</windowclass>

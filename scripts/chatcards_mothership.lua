@@ -165,6 +165,9 @@ local _tSpanish = {
 	["Show fewer dice"] = "Ver menos dados",
 	["Used by %s"] = "Usado por %s",
 	["Sent by %s"] = "Enviado por %s",
+	["Whisper"] = "Susurro",
+	["Whisper to %s"] = "Susurro a %s",
+	["Out of character"] = "Fuera de personaje",
 
 	-- The wound type picker.
 	["Wound Type"] = "Tipo de herida",

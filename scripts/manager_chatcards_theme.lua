@@ -149,7 +149,6 @@ local _tClassSkins = {
 	chatcard_speech = {
 		sFrame = "cc_card",
 		tFonts = { name = "cc_name", text = "cc_body" },
-		tControlFrames = { text = { "cc_speak_area", 8, 12, 8, 6 } },
 	},
 	chatcard_power = {
 		sFrame = "cc_card",
