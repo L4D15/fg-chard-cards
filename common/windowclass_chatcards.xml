@@ -28,6 +28,63 @@
 		</sheetdata>
 	</windowclass>
 
+	<!-- Whose turn it is: the portrait says it before the sentence does. What
+	     the system adds (speed, effects) goes under it. -->
+	<windowclass name="chatcard_turn">
+		<frame>cc_system_card</frame>
+		<script>
+			function setData(t)
+				text.setValue(t.sText or "");
+				detail.setValue(t.sDetail or "");
+				detail.setVisible((t.sDetail or "") ~= "");
+				detailsizer.setVisible((t.sDetail or "") ~= "");
+				-- Alone, the sentence sits level with the portrait's middle.
+				text.setAnchor("top", "", "top", "absolute", ((t.sDetail or "") ~= "") and 8 or 17);
+				ChatCardsManager.setActorNameLink(text, t.sActorNode);
+				ChatCardsManager.setCardPortrait(porticon, tokenview, portraitframe, t);
+			end
+			-- No weak tables in FG's sandbox: release the name link state.
+			function onClose()
+				ChatCardsManager.releaseControlState(text);
+			end
+		</script>
+		<sheetdata>
+			<cc_portrait_token name="tokenview">
+				<anchored position="insidetopleft" offset="7,7" />
+			</cc_portrait_token>
+			<cc_portrait_icon name="porticon">
+				<anchored position="insidetopleft" offset="7,7" />
+			</cc_portrait_icon>
+			<cc_portrait_frame name="portraitframe">
+				<anchored position="insidetopleft" offset="5,5" />
+			</cc_portrait_frame>
+			<cc_name_link name="text">
+				<anchored>
+					<top offset="17" />
+					<left offset="59" />
+					<right offset="-17" />
+				</anchored>
+				<multilinespacing>20</multilinespacing>
+			</cc_name_link>
+			<stringcontrol name="detail">
+				<anchored>
+					<top parent="text" anchor="bottom" offset="2" />
+					<left offset="59" />
+					<right offset="-17" />
+				</anchored>
+				<font>cc_body</font>
+				<multilinespacing>17</multilinespacing>
+				<readonly />
+			</stringcontrol>
+			<genericcontrol name="sizer">
+				<anchored to="portraitframe" position="belowleft" height="5" width="1" />
+			</genericcontrol>
+			<genericcontrol name="detailsizer">
+				<anchored to="detail" position="belowleft" height="8" width="1" />
+			</genericcontrol>
+		</sheetdata>
+	</windowclass>
+
 	<!-- Effect applied/expired: its own card art, with the names and the effect
 	     name in bold inside the sentence. A string control carries one font, so
 	     the sentence is a generic control filled with per-word text widgets
@@ -302,11 +359,11 @@
 				<anchored position="insidetopleft" offset="5,5" />
 			</cc_portrait_frame>
 
-			<!-- Name block, as on the action card: actor name, player name
-			     tight beneath it, then the power's name in the title slot. -->
+			<!-- Name block, as on the action card: actor name, then the
+			     power's name in the title slot. -->
 			<genericcontrol name="namebar">
 				<anchored height="16">
-					<top offset="5" />
+					<top offset="11" />
 					<left offset="49" />
 					<right offset="-17" />
 				</anchored>
@@ -317,19 +374,20 @@
 			<!-- The power's name, under the actor's; a link to its record
 			     where it resolves. -->
 			<cc_name_link name="title">
-				<anchored height="15">
+				<anchored height="19">
 					<top parent="namebar" anchor="bottom" offset="0" />
 					<left parent="namebar" anchor="left" offset="10" />
 					<right offset="-17" />
 				</anchored>
 				<font>cc_headertitle</font>
 			</cc_name_link>
-			<!-- Who used it, last (see the action card). -->
-			<stringcontrol name="subtitle">
-				<anchored to="title" position="belowleft" offset="0,0" height="15" />
-				<font>cc_subtitle</font>
-				<readonly />
-			</stringcontrol>
+			<!-- Where the header ends, under the 44px avatar. -->
+			<genericcontrol name="headerend">
+				<anchored width="1" height="46">
+					<top offset="5" />
+					<left offset="0" />
+				</anchored>
+			</genericcontrol>
 
 			<!-- The power's action rows (attack/save/damage/heal/effect...),
 			     one per line: button, description, and the roll results
@@ -339,7 +397,7 @@
 			     node) cannot be reused here. -->
 			<genericcontrol name="actionbar">
 				<anchored height="0">
-					<top parent="subtitle" anchor="bottom" offset="6" />
+					<top parent="headerend" anchor="bottom" offset="6" />
 					<left offset="17" />
 					<right offset="-17" />
 				</anchored>
@@ -539,7 +597,7 @@
 					<left />
 					<right />
 				</anchored>
-				<font>cc_subtitle</font>
+				<font>cc_outcome</font>
 				<multilinespacing>17</multilinespacing>
 				<readonly />
 				<script>
@@ -673,7 +731,7 @@
 		</sheetdata>
 	</windowclass>
 
-	<!-- Speech / emote / OOC: portrait, name, subtitle, framed text body -->
+	<!-- Speech / emote / OOC: portrait, name, framed text body -->
 	<windowclass name="chatcard_speech">
 		<frame>cc_card</frame>
 		<script>
@@ -709,7 +767,7 @@
 				_tData = t;
 				name.setValue(t.sName or "");
 				ChatCardsManager.setActorNameLink(name, t.sActorNode);
-				subtitle.setValue(t.sSub or "");
+				name.setTooltipText(ChatCardsManager.getUserNote(t, "Sent by %s"));
 				text.setValue(t.sText or "");
 				ChatCardsManager.setCardPortrait(porticon, tokenview, portraitframe, t);
 			end
@@ -732,7 +790,7 @@
 			     styling); inset by the art's 5px shadow. -->
 			<genericcontrol name="namebar">
 				<anchored height="16">
-					<top offset="5" />
+					<top offset="16" />
 					<left offset="49" />
 					<right offset="-5" />
 				</anchored>
@@ -740,11 +798,6 @@
 			<cc_name_link name="name">
 				<anchored to="namebar" position="insidetopleft" offset="10,2" />
 			</cc_name_link>
-			<stringcontrol name="subtitle">
-				<anchored to="namebar" position="belowleft" offset="10,0" height="15" />
-				<font>cc_subtitle</font>
-				<readonly />
-			</stringcontrol>
 			<!-- Speech bubble. Anchored to the avatar's bottom because the tail
 			     points up at it: the frame extends 12px above this control, 6 of
 			     which are the tail, so the bubble's top edge lands just below
@@ -814,11 +867,11 @@
 				</script>
 			</genericcontrol>
 
-			<!-- Name block: actor name, player name tight beneath it, then
-			     the roll type. No background frame — the card art styles it. -->
+			<!-- Name block: actor name, then the roll type, level
+			     with the avatar's middle. No background frame — the card art styles it. -->
 			<genericcontrol name="namebar">
 				<anchored height="16">
-					<top offset="5" />
+					<top offset="11" />
 					<left offset="49" />
 					<right parent="resultbox" anchor="left" offset="-4" />
 				</anchored>
@@ -826,10 +879,9 @@
 			<cc_name_link name="name">
 				<anchored to="namebar" position="insidetopleft" offset="10,2" />
 			</cc_name_link>
-			<!-- Roll type ("Melee Attack", "Check: Dexterity"), under the name:
-			     what was rolled matters more than who pressed the button. -->
+			<!-- Roll type ("Melee Attack", "Check: Dexterity"), under the name. -->
 			<stringcontrol name="title">
-				<anchored height="15">
+				<anchored height="19">
 					<top parent="namebar" anchor="bottom" offset="0" />
 					<left parent="namebar" anchor="left" offset="10" />
 					<right parent="resultbox" anchor="left" offset="-4" />
@@ -837,14 +889,13 @@
 				<font>cc_headertitle</font>
 				<readonly />
 			</stringcontrol>
-			<!-- Who rolled, last; empty when it says nothing the card does not
-			     (ChatCardsManager.getCardSubtitle). Its slot stays, so the body
-			     still starts under the portrait. -->
-			<stringcontrol name="subtitle">
-				<anchored to="title" position="belowleft" offset="0,0" height="15" />
-				<font>cc_subtitle</font>
-				<readonly />
-			</stringcontrol>
+			<!-- Where the header ends, under the 44px avatar. -->
+			<genericcontrol name="headerend">
+				<anchored width="1" height="46">
+					<top offset="5" />
+					<left offset="0" />
+				</anchored>
+			</genericcontrol>
 
 			<!-- Total with the outcome under it, flush right so they line up
 			     from card to card, and the dice (Lua widgets) to their left.
@@ -880,7 +931,7 @@
 					<left parent="resultbox" anchor="left" offset="0" />
 					<right parent="resultbox" anchor="right" offset="0" />
 				</anchored>
-				<font>cc_success</font>
+				<font>cc_outcome</font>
 				<right />
 				<readonly />
 				<script>
@@ -894,7 +945,7 @@
 			     bold "Label:" widget and a regular value widget -->
 			<genericcontrol name="line1">
 				<anchored height="16">
-					<top parent="subtitle" anchor="bottom" offset="4" />
+					<top parent="headerend" anchor="bottom" offset="4" />
 					<left offset="17" />
 					<right offset="-17" />
 				</anchored>

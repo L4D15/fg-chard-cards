@@ -279,6 +279,10 @@ function getSentenceSegments()
 	local sTarget = _tData.sTarget or "";
 	local sAmount = _tData.sAmount or "";
 	local sVerb = _tData.sVerb or "";
+	-- The adapter says what the amount is for its target: "negative"
+	-- (damage) or "positive" (healing); plain when neither (no damage).
+	local sTone = _tData.sTone or "";
+	local sAmountColor = (sTone ~= "") and ChatCardsTheme.color(sTone) or nil;
 
 	local tSegments = {};
 	local tTarget = ChatCardsManager.applyActorLink(
@@ -290,11 +294,11 @@ function getSentenceSegments()
 		-- "takes **14 damage** out of 27.": what landed after armour,
 		-- against what was rolled.
 		table.insert(tSegments, { sText = sVerb, sFont = sFontText });
-		table.insert(tSegments, { sText = sAmount, sFont = sFontBold });
+		table.insert(tSegments, { sText = sAmount, sFont = sFontBold, sColor = sAmountColor });
 		table.insert(tSegments, { sText = sOf .. ".", sFont = sFontText });
 	elseif sAmount ~= "" then
 		table.insert(tSegments, { sText = sVerb, sFont = sFontText });
-		table.insert(tSegments, { sText = sAmount .. ".", sFont = sFontBold });
+		table.insert(tSegments, { sText = sAmount .. ".", sFont = sFontBold, sColor = sAmountColor });
 	else
 		table.insert(tSegments, { sText = sVerb .. ".", sFont = sFontText });
 	end

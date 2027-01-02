@@ -160,6 +160,9 @@ local _tSpanish = {
 	["already exists"] = "ya existe",
 	["Unknown effect"] = "Efecto desconocido",
 	["It's %s's turn"] = "Le toca a %s",
+	["Rolled by %s"] = "Tirada de %s",
+	["Used by %s"] = "Usado por %s",
+	["Sent by %s"] = "Enviado por %s",
 
 	-- The wound type picker.
 	["Wound Type"] = "Tipo de herida",
@@ -1246,6 +1249,7 @@ function handleWoundOOB(msgOOB)
 		sTarget = ActorManager.getDisplayName(rActor),
 		sVerb = L("suffers"),
 		sAmount = (nCount > 1) and L("%s wounds", nCount) or L("a wound"),
+		sTone = "negative",
 		sOf = "(" .. (msgOOB.sCrit or "") .. ")",
 		sNotes = table.concat(tLines, "\n"),
 		sTags = "",
@@ -1475,6 +1479,7 @@ function formatApplyMessage(msg, sText)
 		-- some; a fatal wound or the last box stops the rest).
 		local nLanded = math.min(nWoundsMarked, nWounds);
 		tCard.sAmount = plural(nLanded, "wound", "wounds");
+		tCard.sTone = (nLanded > 0) and "negative" or "";
 		if nLanded < nWounds then
 			tCard.sOf = L("out of %s", nWounds);
 		end
@@ -1483,11 +1488,13 @@ function formatApplyMessage(msg, sText)
 		-- ignores armour, and its message carries no armour notes).
 		local nLanded = math.max(nAmount - nReduced - nBlocked, 0);
 		tCard.sAmount = (nLanded > 0) and L("%s damage", nLanded) or L("no damage");
+		tCard.sTone = (nLanded > 0) and "negative" or "";
 		if nLanded < nAmount then
 			tCard.sOf = L("out of %s", nAmount);
 		end
 	else
 		tCard.sAmount = L("%s " .. sWhat, nAmount);
+		tCard.sTone = "positive";
 	end
 
 	local tLines = {};
@@ -1810,6 +1817,7 @@ function sendStressCard(rActor, nDelta, nChange, nNow, nMin, nMax, nExcess, bSec
 		sTarget = ActorManager.getDisplayName(rActor),
 		sVerb = sVerb,
 		sAmount = sAmount,
+		sTone = (nDelta > 0) and "negative" or "positive",
 		sNotes = table.concat(tNotes, "\n"),
 		sTags = "",
 	}, bSecret);

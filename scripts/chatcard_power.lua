@@ -56,7 +56,7 @@ function setData(t)
 
 	name.setValue(t.sName or "");
 	ChatCardsManager.setActorNameLink(name, t.sActorNode);
-	subtitle.setValue(ChatCardsManager.getCardSubtitle(t));
+	name.setTooltipText(ChatCardsManager.getUserNote(t, "Used by %s"));
 	title.setValue(t.sPower or "");
 	-- The power's name opens its record where the node resolves (the
 	-- caster's client, the GM, loaded library records). The record class
@@ -70,7 +70,7 @@ function setData(t)
 	end
 	if (sPowerNode ~= "") and (sPowerClass ~= "") and DB.findNode(sPowerNode) then
 		-- Restores to the theme colour of cc_headertitle, the title's font.
-		ChatCardsManager.setControlLink(title, sPowerClass, sPowerNode, "headertitle");
+		ChatCardsManager.setControlLink(title, sPowerClass, sPowerNode, "title");
 	end
 	ChatCardsManager.setCardPortrait(porticon, tokenview, portraitframe, t);
 

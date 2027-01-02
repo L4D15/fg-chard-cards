@@ -246,6 +246,7 @@ function formatApplied(sText, sTarget, nValue)
 		tCard.sAmount = "no " .. sUnit;
 	else
 		tCard.sAmount = nLanded .. " " .. sUnit;
+		tCard.sTone = (sUnit == "damage") and "negative" or "positive";
 		if nLanded < nRolled then
 			tCard.sOf = "out of " .. nRolled;
 		end

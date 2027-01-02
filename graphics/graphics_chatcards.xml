@@ -115,12 +115,4 @@
 		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="13" />
 		<color value="#FFFFFF" />
 	</font>
-	<!-- Unused at present. The power card's type line ("Level 1 Spell · Abjuration"): the same
-	     italic gold as the roll card's player name (cc_subtitle) — secondary
-	     detail hanging off a heading — but its own font so either can be
-	     restyled alone. -->
-	<font name="cc_powertype">
-		<ttf file="graphics/fonts/NotoSansCC-Italic.ttf" name="Noto Sans CC Italic" size="13" />
-		<color value="#8A7340" />
-	</font>
 </root>

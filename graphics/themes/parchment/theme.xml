@@ -92,10 +92,6 @@
 	<!-- Roll-type label inside the result area: muted, sits on the card art -->
 	<font name="cc_headertitle">
 		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="14" />
-		<color value="#574F42" />
-	</font>
-	<font name="cc_subtitle">
-		<ttf file="graphics/fonts/NotoSansCC-Italic.ttf" name="Noto Sans CC Italic" size="13" />
 		<color value="#6E5A2A" />
 	</font>
 	<font name="cc_body">
@@ -113,14 +109,6 @@
 	<font name="cc_total">
 		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="26" />
 		<color value="#222222" />
-	</font>
-	<font name="cc_success">
-		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="12" />
-		<color value="#23692A" />
-	</font>
-	<font name="cc_failure">
-		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="12" />
-		<color value="#A32626" />
 	</font>
 	<font name="cc_outcome">
 		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="12" />

@@ -89,10 +89,6 @@
 	<!-- Roll-type label inside the result area: muted, sits on the card art -->
 	<font name="cc_headertitle__dark">
 		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="14" />
-		<color value="#A39E92" />
-	</font>
-	<font name="cc_subtitle__dark">
-		<ttf file="graphics/fonts/NotoSansCC-Italic.ttf" name="Noto Sans CC Italic" size="13" />
 		<color value="#C9A95C" />
 	</font>
 	<font name="cc_body__dark">
@@ -110,14 +106,6 @@
 	<font name="cc_total__dark">
 		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="26" />
 		<color value="#F2EDE2" />
-	</font>
-	<font name="cc_success__dark">
-		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="12" />
-		<color value="#6CC070" />
-	</font>
-	<font name="cc_failure__dark">
-		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="12" />
-		<color value="#EE7A7A" />
 	</font>
 	<font name="cc_outcome__dark">
 		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="12" />

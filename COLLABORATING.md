@@ -102,10 +102,10 @@ commits, commit messages prefixed with the branch name).
   text, tooltip and roll; `PowerActionManagerCore` by default) and
   `setPowerDescriptionBuilder` (the folded description from the system's
   own fields), `setPowerNameFormatter` (how a stored power name shows).
-  The roll and power cards' header reads actor name, then what was rolled
-  or used (the title), then who rolled (`sSub`), which
-  `ChatCardsManager.getCardSubtitle` leaves empty when it adds nothing:
-  the GM on a non-PC, a player on their own PC.
+  The cards' header reads actor name, then what was rolled or used (the
+  title). Who rolled (`sSub`) is the name's tooltip
+  (`ChatCardsManager.getUserNote`), and only when it adds something: not for
+  the GM on a non-PC or a player on their own PC.
   `ChatCardsManager.setEffectDescriber(fn)`: `fn(sEffect, bNameOnly)`
   returns the effect card's name and the line under it (the effect in the
   system's words), or nil for the core's own split; `bNameOnly` for the
@@ -129,7 +129,8 @@ commits, commit messages prefixed with the branch name).
   [Docs/Daggerheart.md](Docs/Daggerheart.md).
 - **`scripts/chatcard_applied.lua`** (`chatcard_applied`) — damage or
   healing applied to an actor, for adapters that parse the apply message
-  themselves: a rich sentence (target linked, amount bold), note lines
+  themselves: a rich sentence (target linked, amount bold and coloured by
+  `sTone`, `negative` for damage and `positive` for healing), note lines
   under it and up to four chips, then up to three rows of card actions,
   left-aligned under the chips — card actions the adapter registered
   (`ChatCardsManager.registerCardAction`, `{ sLabel | fLabel, sIcon |
@@ -214,7 +215,8 @@ commits, commit messages prefixed with the branch name).
 - **`common/windowclass_chatcards.xml`** — the card windowclasses:
   `chatcard_action` (attack/damage/roll with header bar, portrait, body lines,
   keyword chips, result box), `chatcard_speech`, `chatcard_story`,
-  `chatcard_system` (apply banners and turn notices), `chatcard_effect`,
+  `chatcard_system` (apply banners), `chatcard_turn` (whose turn it is, with the
+  portrait), `chatcard_effect`,
   `chatcard_power` (spell casts / power uses: roll-card header, action rows,
   folded description), `chatcard_link` (a dropped record link),
   `chatcard_round` (centred), `chatcard_announcement` (what FG, the rulesets

@@ -89,10 +89,6 @@
 	<!-- Roll-type label inside the result area: muted, sits on the card art -->
 	<font name="cc_headertitle__terminal">
 		<ttf file="graphics/fonts/VT323-Regular.ttf" name="VT323 CC Regular" size="19" />
-		<color value="#2FA84F" />
-	</font>
-	<font name="cc_subtitle__terminal">
-		<ttf file="graphics/fonts/ChatCardsMono-Italic.ttf" name="ChatCards Mono Italic" size="12" />
 		<color value="#E0A030" />
 	</font>
 	<font name="cc_body__terminal">
@@ -110,14 +106,6 @@
 	<font name="cc_total__terminal">
 		<ttf file="graphics/fonts/VT323-Regular.ttf" name="VT323 CC Regular" size="36" />
 		<color value="#B8FFC8" />
-	</font>
-	<font name="cc_success__terminal">
-		<ttf file="graphics/fonts/ChatCardsMono-Bold.ttf" name="ChatCards Mono Bold" size="11" />
-		<color value="#33FF66" />
-	</font>
-	<font name="cc_failure__terminal">
-		<ttf file="graphics/fonts/ChatCardsMono-Bold.ttf" name="ChatCards Mono Bold" size="11" />
-		<color value="#FF5F56" />
 	</font>
 	<font name="cc_outcome__terminal">
 		<ttf file="graphics/fonts/ChatCardsMono-Bold.ttf" name="ChatCards Mono Bold" size="11" />

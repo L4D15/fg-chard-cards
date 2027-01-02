@@ -2,7 +2,7 @@
 
 An old green-phosphor CRT: near-black cards with a thin phosphor border
 that glows into the card and out over the inter-card gap, amber for the
-accents (effect cards, subtitles, links on hover), VT323 for the big
+accents (effect cards, roll titles, links on hover), VT323 for the big
 display text (names, headers, totals, banners) and IBM Plex Mono for
 everything read at length. Writes graphics/themes/terminal/: the frame and
 icon PNGs and theme.xml with every themed name suffixed "__terminal".
@@ -53,14 +53,11 @@ MONO_B = ("graphics/fonts/ChatCardsMono-Bold.ttf", "ChatCards Mono Bold")
 MONO_I = ("graphics/fonts/ChatCardsMono-Italic.ttf", "ChatCards Mono Italic")
 FONTS = {
     "cc_name": (*VT, 24, "#66FF88"),
-    "cc_headertitle": (*VT, 19, "#2FA84F"),
-    "cc_subtitle": (*MONO_I, 12, "#E0A030"),
+    "cc_headertitle": (*VT, 19, "#E0A030"),
     "cc_body": (*MONO, 13, "#8CF5A6"),
     "cc_bodybold": (*MONO_B, 13, "#8CF5A6"),
     "cc_chip": (*MONO_B, 9, "#8CF5A6"),
     "cc_total": (*VT, 36, "#B8FFC8"),
-    "cc_success": (*MONO_B, 11, "#33FF66"),
-    "cc_failure": (*MONO_B, 11, "#FF5F56"),
     "cc_outcome": (*MONO_B, 11, "#E0A030"),
     "cc_die": (*MONO_B, 11, "#D8FFE0"),
     "cc_story": (*MONO_I, 13, "#8CF5A6"),

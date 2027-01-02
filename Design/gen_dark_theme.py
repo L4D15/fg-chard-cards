@@ -36,12 +36,10 @@ RECOLOR = [
 # "dark" theme in scripts/manager_chatcards_theme.lua where they overlap.
 FONT_COLORS = {
     "#3B2A12": "#EBDDBC",  # cc_name
-    "#574F42": "#A39E92",  # cc_headertitle, cc_foldtoggle
-    "#6E5A2A": "#C9A95C",  # cc_subtitle, cc_outcome
+    "#574F42": "#A39E92",  # cc_foldtoggle
+    "#6E5A2A": "#C9A95C",  # cc_headertitle, cc_outcome
     "#1A1A1A": "#E6E1D6",  # body text, story, banners
     "#222222": "#F2EDE2",  # cc_total
-    "#23692A": "#6CC070",  # cc_success
-    "#A32626": "#EE7A7A",  # cc_failure
     "#4E3449": "#C49BB3",  # cc_effectlogic
     "#5F5B52": "#A8A397",  # cc_notice (sits on FG's chat box, not a card)
 }

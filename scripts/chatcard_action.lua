@@ -23,6 +23,8 @@ local HEADER_HEIGHT = 46;
 local NAME_LEFT = 59;
 local TOTAL_HEIGHT = 30;
 local OUTCOME_HEIGHT = 12;   -- what the outcome adds under the total
+local OUTCOME_PILL_PAD = 8;  -- a critical's pill, past its text
+local OUTCOME_SLACK = 6;     -- what a string control keeps beside its text
 
 -- The die art is white so it can be tinted (the card theme's "die" colours;
 -- dropped dice are dimmed the way native chat dims them).
@@ -70,7 +72,6 @@ function setData(t)
 	_sDragLabel = t.sTitle or "";
 	setResultCursor((_tDragRoll or _nDragNumber) and "hand" or "arrow");
 	ChatCardsManager.setActorNameLink(name, t.sActorNode);
-	subtitle.setValue(ChatCardsManager.getCardSubtitle(t));
 	ChatCardsManager.setCardPortrait(porticon, tokenview, portraitframe, t);
 	total.setValue(t.sTotal or "");
 	local sOutcome = t.sOutcome or "";
@@ -92,13 +93,13 @@ function layoutCard()
 
 	-- The name and the roll type end where the result starts.
 	local nNameWidth = _nBodyWidth + BODY_INSET - NAME_LEFT - nBoxWidth - 8;
-	setFittedValue(name, t.sName or "", "cc_name", nNameWidth);
+	setFittedValue(name, t.sName or "", "cc_name", nNameWidth, ChatCardsManager.getUserNote(t, "Rolled by %s"));
 	setFittedValue(title, t.sTitle or "", "cc_headertitle", nNameWidth);
 
 	-- Left column above the results, mirroring the windowclass anchors: the
 	-- header (its slot ends under the 44px avatar), then 4 + line1, + 2 +
 	-- line2.
-	line1.setAnchor("top", "subtitle", "bottom", "absolute", 4 + nPush);
+	line1.setAnchor("top", "headerend", "bottom", "absolute", 4 + nPush);
 	local nLine1, nLine2;
 	nLine1, nLine2, _bChips = renderBody(t);
 	_nLeftBase = INSET + HEADER_HEIGHT + nPush + 4 + nLine1 + 2 + nLine2;
@@ -119,10 +120,64 @@ function measureText(sText, sFont, nMax)
 	return ChatCardsManager.measureText(resultbox, sText, sFont, nMax);
 end
 
-function setFittedValue(cControl, sText, sFont, nMax)
+-- A text cut to fit has the whole of it in the tooltip, before sNote.
+function setFittedValue(cControl, sText, sFont, nMax, sNote)
 	local _, sShown = measureText(sText, sFont, math.max(nMax, 40));
 	cControl.setValue(sShown);
-	cControl.setTooltipText((sShown ~= sText) and sText or "");
+	local tTooltip = {};
+	if sShown ~= sText then
+		table.insert(tTooltip, sText);
+	end
+	if (sNote or "") ~= "" then
+		table.insert(tTooltip, sNote);
+	end
+	cControl.setTooltipText(table.concat(tTooltip, "\n"));
+end
+
+-- What an outcome says: "positive", "negative" or "" (Damage, DC), and
+-- whether it is a critical. Matched by its text, so system flavours
+-- ("Critical!") and Spanish ones (Mothership en español: "Fallo crítico",
+-- "¡Pánico!", "Superada") count; failures first, so "Critical Failure" and
+-- PF2's "Critical Miss" read as one.
+function readOutcome(sOutcome)
+	local bCritical = (sOutcome:match("^Critical") or sOutcome:match("^Fumble") or sOutcome:match("crítico$")) ~= nil;
+	if sOutcome:match("Failure") or sOutcome:match("^Fumble") or sOutcome:match("^Panic")
+			or sOutcome:match("Miss$")
+			or sOutcome:match("^Fallo") or sOutcome:match("Pánico") then
+		return "negative", bCritical;
+	elseif bCritical or sOutcome:match("^Success") or sOutcome:match("^Passed")
+			or sOutcome:match("^Hit")
+			or sOutcome:match("^Éxito") or sOutcome:match("^Superada") then
+		return "positive", bCritical;
+	end
+	return "", false;
+end
+
+-- The outcome in its colour; a critical goes on a pill, with the total in
+-- that colour too. Returns the width it takes.
+local _bOutcomePill = false;
+function drawOutcome(sOutcome)
+	local sStyle, bCritical = readOutcome(sOutcome);
+	local nPad = bCritical and OUTCOME_PILL_PAD or 0;
+	local nWidth = (sOutcome ~= "") and (measureText(sOutcome, "cc_outcome") + OUTCOME_SLACK) or 0;
+	outcome.setFont(ChatCardsTheme.font("cc_outcome"));
+	if bCritical then
+		-- The control is a few pixels wider than its right-aligned text.
+		outcome.setFrame(ChatCardsTheme.frame("cc_tag_" .. sStyle), nPad - OUTCOME_SLACK, 0, nPad, 0);
+		outcome.setColor(ChatCardsTheme.color("chip_" .. sStyle));
+		total.setColor(ChatCardsTheme.color(sStyle));
+	else
+		if _bOutcomePill then
+			outcome.setFrame("");
+		end
+		outcome.setColor(ChatCardsTheme.color((sStyle ~= "") and sStyle or "title"));
+		total.setColor(ChatCardsTheme.color("total"));
+	end
+	_bOutcomePill = bCritical;
+	outcome.setAnchor("top", "total", "bottom", "absolute", bCritical and -3 or -4);
+	outcome.setAnchor("left", "resultbox", "right", "absolute", -nWidth - nPad);
+	outcome.setAnchor("right", "resultbox", "right", "absolute", -nPad);
+	return nWidth + (bCritical and (2 * nPad - OUTCOME_SLACK) or 0);
 end
 
 -- Dice, total and outcome in the header's corner; a roll with more dice
@@ -133,7 +188,7 @@ function layoutResultBox(t)
 	local bOutcome = ((t.sOutcome or "") ~= "");
 	-- The string controls keep a few pixels to themselves.
 	local nTotalWidth = measureText(t.sTotal or "", "cc_total") + 6;
-	local nOutcomeWidth = bOutcome and (measureText(t.sOutcome, "cc_success") + 6) or 0;
+	local nOutcomeWidth = drawOutcome(t.sOutcome or "");
 	-- A second row of dice reaches down to the outcome: clear that as well.
 	if bBeside and (nDiceRows > 1) then
 		nTotalWidth = math.max(nTotalWidth, nOutcomeWidth);
@@ -364,31 +419,13 @@ end
 -- Everything drawn in the card theme's fonts and colours beyond what
 -- ChatCardsTheme.applyWindow sets: body lines (empty ones collapse so they
 -- don't inflate the card height; the card then hugs whichever column is
--- actually taller), outcome font, chips and dice. Re-runnable: each part
+-- actually taller) and chips. Re-runnable: each part
 -- drops its previous widgets first, and the same data gives the same sizes.
 function renderBody(t)
 	local nLine1 = setBodyLine(line1, t.sLine1 or "");
 	local nLine2 = setModifierLine(line2, t.sMods or "");
 	if nLine2 == 0 then
 		nLine2 = setBodyLine(line2, t.sLine2 or "");
-	end
-
-	-- Prefix match, so system flavours ("Critical Success!") keep the tint;
-	-- failures first, so Mothership's "Critical Failure" reads as one.
-	local sOutcome = t.sOutcome or "";
-	-- Spanish too (Mothership en español): "Fallo crítico", "¡Pánico!",
-	-- "Éxito crítico", "Superada".
-	-- PF2's Strikes read "Critical Hit" / "Hit" / "Miss" / "Critical Miss".
-	if sOutcome:match("Failure") or sOutcome:match("^Fumble") or sOutcome:match("^Panic")
-			or sOutcome:match("Miss$")
-			or sOutcome:match("^Fallo") or sOutcome:match("Pánico") then
-		outcome.setFont(ChatCardsTheme.font("cc_failure"));
-	elseif sOutcome:match("^Success") or sOutcome:match("^Critical") or sOutcome:match("^Passed")
-			or sOutcome:match("^Hit")
-			or sOutcome:match("^Éxito") or sOutcome:match("^Superada") then
-		outcome.setFont(ChatCardsTheme.font("cc_success"));
-	else
-		outcome.setFont(ChatCardsTheme.font("cc_outcome"));
 	end
 
 	return nLine1, nLine2, setTags(t.sTags or "");

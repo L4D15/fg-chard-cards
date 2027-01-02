@@ -1424,6 +1424,7 @@ function formatApplyMessage(msg, sText)
 		tCard.sAmount = "no damage";
 	else
 		tCard.sAmount = sAmount .. " " .. tKind.sUnit;
+		tCard.sTone = (tKind.sVerb == "takes") and "negative" or "positive";
 	end
 	tCard.sNotes = table.concat(tLines, "\n");
 	tCard.sTags = ChatCardsManager.encodeTags(tTags);
@@ -2010,8 +2011,7 @@ function formatTurnMessage(msg, sText)
 		return false;
 	end
 	local nodeCT = findCTByName(sName);
-	local sSentence = string.format(ChatCardsManager.text("It's %s's turn"), sName)
-		.. " (Speed " .. sSpeed .. " ft.)";
+	local sDetail = "Speed " .. sSpeed .. " ft.";
 	-- The actor's effects (the "show effects on turn" option appends one
 	-- per line, in their code) by the names players know them by.
 	local tNames = {};
@@ -2023,16 +2023,16 @@ function formatTurnMessage(msg, sText)
 		end
 	end
 	if #tNames > 0 then
-		sSentence = sSentence .. "\nEffects: " .. table.concat(tNames, ", ");
+		sDetail = sDetail .. "\nEffects: " .. table.concat(tNames, ", ");
 	end
-	ChatCardsManager.addCard("chatcard_system", { sText = sSentence });
-	-- A dying PC's turn: a card with the recovery check.
 	local rActor = nodeCT and ActorManager.resolveActor(nodeCT);
+	ChatCardsManager.addCard(ChatCardsManager.getTurnCard(sName, sDetail, rActor));
+	-- A dying PC's turn: a card with the recovery check.
 	local nodeChar = rActor and ActorManager.isPC(rActor) and ActorManager.getCreatureNode(rActor);
 	local nDying = nodeChar and DB.getValue(nodeChar, "hp.dying", 0) or 0;
 	if nDying > 0 then
 		ChatCardsManager.addCard("chatcard_applied", {
-			sTarget = sName, sVerb = "is", sAmount = "Dying " .. nDying, sOf = "",
+			sTarget = sName, sVerb = "is", sAmount = "Dying " .. nDying, sOf = "", sTone = "negative",
 			sNotes = "Recovery check: flat DC " .. (10 + nDying),
 			sTags = "",
 			sActorNode = ActorManager.getCreatureNodeName(rActor),

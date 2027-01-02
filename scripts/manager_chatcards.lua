@@ -1382,13 +1382,13 @@ function getCardActionIcon(sSpec, tData)
 	return callCardAction(tAction.fIcon, tData, sArg) or tAction.sIcon or "";
 end
 
--- The card header's "who rolled" line, or "" when it says nothing the
--- card does not: the GM on a creature that is not a player character, or
--- a player on their own character. It shows when someone acts for another
--- (the GM rolling for a PC, a player for a companion they do not own).
-function getCardSubtitle(t)
+-- The tooltip of a card's name: who sent it (sFormat, "Rolled by %s"), or ""
+-- when that says nothing the card does not: the GM on a creature that is
+-- not a player character, or a player on their own character. It shows when
+-- someone acts for another (the GM rolling for a PC).
+function getUserNote(t, sFormat)
 	local sSub = (t and t.sSub) or "";
-	if sSub == "" then
+	if (sSub == "") or (sSub == t.sName) then
 		return "";
 	end
 	local sActorNode = t.sActorNode or "";
@@ -1400,7 +1400,7 @@ function getCardSubtitle(t)
 	if bPC and nodeActor and (DB.getOwner(nodeActor) == sSub) then
 		return "";
 	end
-	return sSub;
+	return string.format(text(sFormat), sSub);
 end
 
 function getCardActionLabel(sSpec, tData)
@@ -1605,9 +1605,9 @@ function formatSystemNotice(sText)
 	if sRound then
 		return "chatcard_round", { sText = sRound };
 	end
-	local sTurn = formatTurnNotice(sText);
-	if sTurn then
-		return "chatcard_system", { sText = sTurn };
+	local sName, sDetail = parseTurnNotice(sText);
+	if sName then
+		return getTurnCard(sName, sDetail);
 	end
 	-- The effect card composes its own sentence: it needs the pieces apart to
 	-- render the names in bold.
@@ -1631,20 +1631,31 @@ function formatRoundNotice(sText)
 	return StringManager.capitalize(sTag:lower()) .. " " .. sNumber;
 end
 
--- "[TURN] Wololo" -> "It's Wololo's turn". With the "show effects
--- on turn" option (RSHE) the engine appends the actor's effects as further
--- indented lines, so only the first line is rewritten and the rest is kept.
-function formatTurnNotice(sText)
-	local sFirstLine, sRest = sText:match("^([^\r\n]*)([\r\n].*)$");
-	if not sFirstLine then
-		sFirstLine = sText;
-		sRest = "";
-	end
+-- "[TURN] Wololo" -> "Wololo" and, with the "show effects on turn" option
+-- (RSHE), the actor's effects, which the engine appends as indented lines.
+function parseTurnNotice(sText)
+	local sFirstLine, sRest = sText:match("^([^\r\n]*)[\r\n]*(.*)$");
 	local sTag, sName = sFirstLine:match("^%[([^%]]+)%]%s*(.-)%s*$");
 	if (sTag ~= Interface.getString("combat_tag_turn")) or (sName == "") then
 		return nil;
 	end
-	return string.format(text("It's %s's turn"), sName) .. sRest;
+	return sName, sRest;
+end
+
+-- The turn card's class and data: a plain system card when there is no
+-- portrait to show.
+function getTurnCard(sName, sDetail, rActor)
+	rActor = rActor or findActorBySenderName(sName);
+	local sSentence = string.format(text("It's %s's turn"), sName);
+	local t = getActorPortrait(rActor);
+	sDetail = StringManager.trim(sDetail or "");
+	if (t.sIconAsset == "") and (t.sTokenAsset == "") then
+		return "chatcard_system", { sText = sSentence .. ((sDetail ~= "") and ("\n" .. sDetail) or "") };
+	end
+	t.sText = sSentence;
+	t.sDetail = sDetail;
+	t.sActorNode = ActorManager.getCreatureNodeName(rActor) or "";
+	return "chatcard_turn", t;
 end
 
 -- The effect-applied notice, from EffectManager.onEffectAddNotify:
@@ -2283,7 +2294,7 @@ end
 
 -- Whole-control links (the header name on action and speech cards).
 -- sNormalToken names the theme colour of the control's font ("name",
--- "headertitle", "body"), restored on hover end and on a theme change.
+-- "title", "body"), restored on hover end and on a theme change.
 function setControlLink(cControl, sClass, sPath, sNormalToken)
 	if sClass and sPath then
 		_tControlLinks[cControl] = { sClass = sClass, sPath = sPath, sNormal = sNormalToken };
@@ -2322,7 +2333,9 @@ function onLinkControlHover(cControl, bOver)
 	if cControl.setHoverCursor then
 		cControl.setHoverCursor(bOver and "hand" or "arrow");
 	end
-	cControl.setColor(ChatCardsTheme.color(bOver and "link_hover" or tLink.sNormal));
+	-- A title is as gold as the hover colour: it takes the name's.
+	local sHover = (tLink.sNormal == "title") and "name" or "link_hover";
+	cControl.setColor(ChatCardsTheme.color(bOver and sHover or tLink.sNormal));
 end
 
 -- ===== Actor links =====

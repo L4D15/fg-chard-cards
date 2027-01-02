@@ -1161,13 +1161,14 @@ function formatDamageBanner(sText, sTarget, nValue)
 	if not nHp and not bResisted then
 		return nil;
 	end
-	local tCard = { sTarget = sTarget, sVerb = "marks", sOf = "", sAmount = hpPhrase(nHp or 0) };
+	local tCard = { sTarget = sTarget, sVerb = "marks", sOf = "", sAmount = hpPhrase(nHp or 0),
+		sTone = ((nHp or 0) > 0) and "negative" or "" };
 	local tNotes = {};
 	local tTags = {};
 	-- Non-breaking spaces keep the amounts whole at a wrap.
 	local NB = "\194\160";
 	if bResisted then
-		tCard.sAmount = "no HP";
+		tCard.sAmount, tCard.sTone = "no HP", "";
 		if sDamage then
 			table.insert(tNotes, sDamage .. NB .. "damage, resisted.");
 		end
@@ -1207,7 +1208,7 @@ end
 function formatHealBanner(sText, sTarget, nValue)
 	local nHp = readHpLine(sText, "resource_adjustment_clears");
 	if nHp then
-		return { sTarget = sTarget, sVerb = "clears", sAmount = hpPhrase(nHp), sOf = "" };
+		return { sTarget = sTarget, sVerb = "clears", sAmount = hpPhrase(nHp), sOf = "", sTone = "positive" };
 	end
 	return nil;
 end
