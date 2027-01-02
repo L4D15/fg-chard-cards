@@ -208,12 +208,23 @@ function text(s)
 	return s;
 end
 
+-- Length of the chat log when the campaign loaded: this load's lines are
+-- after it, those of earlier sessions before. nil once there is nothing
+-- (left) to wait for.
+local _nLogStart = nil;
+-- The messages received while waiting. They have their own cards, so their
+-- lines in the log are not announcements.
+local _tReceivedWhileLoading = {};
+
 function processClear()
 	clearCards();
 end
 
 function clearCards()
 	_tPending = {};
+	-- The announcements are part of what was cleared.
+	_nLogStart = nil;
+	_tReceivedWhileLoading = {};
 	if _cList then
 		-- closeAll releases the id registry card by card (onClose).
 		_cList.closeAll();
@@ -274,6 +285,11 @@ function addCard(sClass, tData)
 	if not _cList then
 		table.insert(_tPending, { sClass = sClass, tData = tData });
 		return;
+	end
+	-- The native chat may not have changed its layout since the load: put
+	-- the announcements in place before the first card that is not one.
+	if _nLogStart and (sClass ~= "chatcard_announcement") then
+		onNativeChatGrown();
 	end
 
 	-- Adjacent same-kind merging: the list's LAST card gets first refusal
@@ -355,10 +371,6 @@ end
 -- version) at load, swapped for the real texts once they are in the log.
 -- Where the log can't be read the stand-ins stay.
 
--- Length of the chat log when the campaign loaded: this load's lines are
--- after it, those of earlier sessions before. nil once there is nothing
--- (left) to wait for.
-local _nLogStart = nil;
 local LOAD_BLOCK_START = ">Fantasy Grounds - v";
 
 function readChatLog()
@@ -425,6 +437,7 @@ function onNativeChatGrown()
 		return;
 	end
 	_nLogStart = nil;
+	_tReceivedWhileLoading = {};
 	for _, w in ipairs(_cList.getWindows()) do
 		if w.bLoadLine then
 			w.close();
@@ -492,6 +505,7 @@ end
 -- line of its own after it: <a href="https://...">(LINK)</a><br />
 function parseLoadAnnouncements(sLog, nStart)
 	local tLines = {};
+	local bSkipped = false;
 	local nBlock = sLog:find(LOAD_BLOCK_START, nStart, true);
 	if not nBlock then
 		return tLines;
@@ -502,14 +516,33 @@ function parseLoadAnnouncements(sLog, nStart)
 		local sText = sLine:match("^<font[^>]*>(.*)</font><br />$");
 		local sURL = sLine:match('^<a href="([^"]*)">.*</a><br />$');
 		if sText then
-			table.insert(tLines, { sText = decodeLogText(sText), sURL = "" });
+			sText = decodeLogText(sText);
+			bSkipped = isReceivedLine(sText);
+			if not bSkipped then
+				table.insert(tLines, { sText = sText, sURL = "" });
+			end
 		elseif sURL and (#tLines > 0) then
-			tLines[#tLines].sURL = decodeLogText(sURL);
+			if not bSkipped then
+				tLines[#tLines].sURL = decodeLogText(sURL);
+			end
 		else
 			break;
 		end
 	end
 	return tLines;
+end
+
+-- Whether a log line is a message that got its own card. The log puts the
+-- speaker in front ("GM: text") and words line breaks its own way, so the
+-- spaces don't count.
+function isReceivedLine(sLine)
+	local sPlain = sLine:gsub("%s", "");
+	for _, sText in ipairs(_tReceivedWhileLoading) do
+		if (sPlain == sText) or (sPlain:sub(-(#sText + 1)) == ":" .. sText) then
+			return true;
+		end
+	end
+	return false;
 end
 
 -- FG's strings are UTF-8, and its Lua has no utf8 library.
@@ -1509,6 +1542,12 @@ function onReceiveMessage(msg)
 	-- secrecy for cards is enforced at the OOB source via rRoll.bSecret.
 
 	local sText = msg.text or "";
+	if _nLogStart then
+		local sPlain = decodeLogText(sText):gsub("%s", "");
+		if sPlain ~= "" then
+			table.insert(_tReceivedWhileLoading, sPlain);
+		end
+	end
 
 	-- Defensive: if dice ever do arrive, the roll is already carded via OOB.
 	if msg.dice and #msg.dice > 0 then
