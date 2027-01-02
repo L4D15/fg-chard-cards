@@ -5,8 +5,9 @@ adapter is wired. Adapter script: `scripts/chatcards_coc.lua`
 (`ChatCardsCoC`), gated on `ChatCardsManager.isRuleset("CallOfCthulhu7E")`.
 Written against the ruleset's 2026-09-07 release (by DIE Hard Gaming).
 
-**Status.** Tested in a campaign from the GM's side and a player's. Not
-tested: the Pulp Cthulhu options, vehicles and the chase window.
+**Status.** Tested in a campaign from the GM's side and a player's, with
+Pulp Cthulhu damage, chase speed checks on foot and driving, and vehicle
+armour included.
 
 **What players see.** As the ruleset does it: damage an enemy takes shows
 its amount, but what its armour absorbed and its wounds only reach the GM;
