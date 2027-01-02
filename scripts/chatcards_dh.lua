@@ -1002,10 +1002,16 @@ function onAttackResolve(rSource, rTarget, rRoll, rMessage)
 	elseif (tonumber(rRoll.nTarget) or 0) > 0 then
 		tCard.sLine1 = "Difficulty: " .. tonumber(rRoll.nTarget);
 	end
-	if next(tGMOnly) ~= nil then
-		tCard.sCardId = ChatCardsManager.nextCardId();
-		ChatCardsManager.sendCardFieldsUpdate(tCard.sCardId, tGMOnly, true);
+	-- Against a target hidden on the tracker the outcome stays with the GM,
+	-- as the ruleset's own result line does (Daggerheart has no "show
+	-- results" option: any other outcome is public). A PC's critical is on
+	-- the dice for everyone, and the hope prompt names it.
+	local bShowResult = not rTarget or ActionsManager.getShowResultToPlayer(rSource, rTarget)
+		or (rRoll.bCritical and rSource and ActorManager.isPC(rSource));
+	if not bShowResult then
+		ChatCardsManager.hideResult(tCard, tGMOnly, "sOutcome");
 	end
+	ChatCardsManager.revealToGM(tCard, tGMOnly);
 	tCard.sTags = ChatCardsManager.buildTags("attack",
 		{ rSource = rSource, rTarget = rTarget, rRoll = rRoll, sLabel = sLabel });
 	ChatCardsManager.sendCardOOB(tCard, bSecret);
@@ -1013,10 +1019,10 @@ function onAttackResolve(rSource, rTarget, rRoll, rMessage)
 	-- Report into a power card's Attack row when the roll came from one:
 	-- one entry per target, coloured by outcome.
 	local sEntry = tostring(rRoll.nTotal or 0);
-	if rRoll.bCritical or (rRoll.sResult == "crit") then
+	if bShowResult and (rRoll.bCritical or (rRoll.sResult == "crit")) then
 		sEntry = sEntry .. " Crit";
 	end
-	ChatCardsManager.sendActionResult(rRoll, "add", sEntry, outcomeStyle(rRoll));
+	ChatCardsManager.sendActionResult(rRoll, "add", sEntry, bShowResult and outcomeStyle(rRoll) or "");
 
 	-- Hope/fear from the duality result. With the auto-gain option (HRAG)
 	-- on, the ruleset adjusted the pools itself and left riders on the

@@ -527,14 +527,18 @@ local _tUpdatableFields = { "sOutcome", "sLine1", "sLine2", "sMods", "sFormula",
 
 -- Whether this is the damage (or healing) roll against that target, asked
 -- once per applied message (see ChatCardsManager.isAppliedByShownRoll).
+-- tWords: how an adapter words its card (Mothership), when not as below.
 local _bAppliedClaimed = false;
-function claimApplied(sTarget, bDamage)
-	if _bAppliedClaimed or not _tData or (_tData.sLine1 ~= "Target: " .. sTarget) then
+function claimApplied(sTarget, bDamage, tWords)
+	local sTargetLine = tWords and tWords.sLine1 or ("Target: " .. sTarget);
+	if _bAppliedClaimed or not _tData or (_tData.sLine1 ~= sTargetLine) then
 		return false;
 	end
 	local sOutcome = _tData.sOutcome or "";
 	local bKind;
-	if bDamage then
+	if tWords then
+		bKind = (sOutcome == tWords.sOutcome);
+	elseif bDamage then
 		bKind = (sOutcome == "Damage");
 	else
 		bKind = (sOutcome == "Healing") or (sOutcome == "Temp HP");

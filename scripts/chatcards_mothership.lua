@@ -42,7 +42,7 @@ local _tSpanish = {
 	["Rolling death save..."] = "Tirando salvación de muerte...",
 	["Reveal to Owner"] = "Revelar al dueño",
 	["Reveal to All"] = "Revelar a todos",
-	["Revealed to %s"] = "Revelada a %s",
+	["Revealed to owner"] = "Revelada al dueño",
 	["Revealed to everyone"] = "Revelada a todos",
 	["Record Wound"] = "Anotar herida",
 	["Recorded in conditions"] = "Anotada en condiciones",
@@ -228,6 +228,7 @@ function onInit()
 		ActionsManager2.decodeAdvantage = onDecodeAdvantage;
 	end
 	ChatCardsManager.registerMessageFormatter(formatApplyMessage);
+	ChatCardsCore.setLateMessageTest(isApplyMessage);
 
 	ChatCardsManager.setDiceDropHandler(applyDiceDrop);
 	ChatCardsManager.registerCardClass(CARD_STRESS, "chatcard_applied");
@@ -1062,7 +1063,7 @@ function revealDeathSaveOwner(tData)
 	end
 	tResult.bRevealedOwner = true;
 	revealDeathSaveTo(sResultId, tResult, { tResult.sOwner });
-	return L("Revealed to %s", tResult.sOwner), "";
+	return L("Revealed to owner"), "";
 end
 
 function revealDeathSaveAll(tData)
@@ -1439,13 +1440,23 @@ local function plural(n, sOne, sMany)
 	return n .. " " .. L((n == 1) and sOne or sMany);
 end
 
-function formatApplyMessage(msg, sText)
-	-- "Damage [16] -> ..." (GM) or "Damage -> ..." (players).
+-- "Damage [16] -> ..." (GM) or "Damage -> ..." (players): the kind and the
+-- amount; nil for any other message.
+local function readApplyKind(sText)
 	local sKindWord, sAmount = sText:match("^(.-)%s*%[([^%]]+)%]%s*%->");
 	if not sKindWord then
 		sKindWord = sText:match("^(.-)%s*%->");
 	end
-	local sKind = sKindWord and _tApplyKinds[StringManager.trim(sKindWord)];
+	return sKindWord and _tApplyKinds[StringManager.trim(sKindWord)], sAmount;
+end
+
+-- What landed reads after the roll that did it (see setLateMessageTest).
+function isApplyMessage(msg)
+	return readApplyKind((type(msg) == "table") and msg.text or "") ~= nil;
+end
+
+function formatApplyMessage(msg, sText)
+	local sKind, sAmount = readApplyKind(sText);
 	if not sKind then
 		return false;
 	end
@@ -1473,7 +1484,12 @@ function formatApplyMessage(msg, sText)
 
 	local tCard = { sTarget = sTarget, sVerb = L(sVerb), sAmount = "", sOf = "" };
 	if not nAmount then
-		-- The players' short copy carries no amount.
+		-- The players' short copy carries no amount: under the card of the
+		-- damage roll itself it adds nothing (see isAppliedByShownRoll).
+		if (sKind == "damage") and (#tTokens == 0) and ChatCardsManager.isAppliedByShownRoll(sTarget, true,
+				{ sLine1 = StringManager.capitalize(L("at %s", sTarget)), sOutcome = L("Damage") }) then
+			return true;
+		end
 		tCard.sVerb = L(sVerb .. " " .. sWhat);
 	elseif (sKind == "damage") and nWounds then
 		-- Wound damage: the amount is wounds, and each one marked leaves a

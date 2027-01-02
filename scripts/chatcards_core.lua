@@ -228,7 +228,35 @@ local function isSwallowing()
 	return tFrame and tFrame.bSwallow;
 end
 
+-- A ruleset that applies damage while it resolves the roll (Mothership, when
+-- the host rolls) says what landed before the roll has its card. The
+-- messages fn picks wait, and go out after the card.
+local _fLateMessageTest = nil;
+function setLateMessageTest(fn)
+	_fLateMessageTest = fn;
+end
+
+local function holdLateMessage(sFunction, msg, ...)
+	local tFrame = _tResolveFrames[#_tResolveFrames];
+	if not tFrame or not _fLateMessageTest or not _fLateMessageTest(msg) then
+		return false;
+	end
+	tFrame.tLate = tFrame.tLate or {};
+	table.insert(tFrame.tLate, { sFunction = sFunction, nArgs = select("#", ...), msg = msg, ... });
+	return true;
+end
+
+local function releaseLateMessages(tFrame)
+	for _, t in ipairs(tFrame.tLate or {}) do
+		Comm[t.sFunction](t.msg, unpack(t, 1, t.nArgs));
+	end
+	tFrame.tLate = nil;
+end
+
 function onResolveDeliver(msg, ...)
+	if holdLateMessage("deliverChatMessage", msg, ...) then
+		return;
+	end
 	recordResolveMessage(msg);
 	if isSwallowing() then
 		return;
@@ -237,6 +265,9 @@ function onResolveDeliver(msg, ...)
 end
 
 function onResolveAdd(msg, ...)
+	if holdLateMessage("addChatMessage", msg, ...) then
+		return;
+	end
 	recordResolveMessage(msg);
 	if isSwallowing() then
 		return;
@@ -265,6 +296,7 @@ local function resolveRecording(rSource, rTarget, rRoll, bSwallow)
 	-- The ruleset's own errors surface as they would without the wrap,
 	-- once the Comm functions are restored.
 	if not bOK then
+		releaseLateMessages(tFrame);
 		error(vError, 0);
 	end
 	return tFrame;
@@ -293,6 +325,11 @@ function onResolveAction(rSource, rTarget, rRoll)
 		ChatCardsManager.sendActionResult(rRoll, "set", "", "positive");
 	end
 
+	sendResolvedCard(rSource, rTarget, rRoll, sRollType, tMessages);
+	releaseLateMessages(tMessages);
+end
+
+function sendResolvedCard(rSource, rTarget, rRoll, sRollType, tMessages)
 	if _tDedicatedTypes[sRollType] then
 		return;
 	end

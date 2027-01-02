@@ -1948,14 +1948,14 @@ end
 -- dropped; without such a card (the GM applying by hand, a hidden roll) it
 -- is the only sign, and stays. A card answers for one message.
 local APPLIED_LOOKBACK = 12;
-function isAppliedByShownRoll(sTarget, bDamage)
+function isAppliedByShownRoll(sTarget, bDamage, tWords)
 	if not _cList or ((sTarget or "") == "") then
 		return false;
 	end
 	local tWindows = _cList.getWindows();
 	for j = #tWindows, math.max(1, #tWindows - APPLIED_LOOKBACK + 1), -1 do
 		local w = tWindows[j];
-		if (w.getClass() == "chatcard_action") and w.claimApplied and w.claimApplied(sTarget, bDamage) then
+		if (w.getClass() == "chatcard_action") and w.claimApplied and w.claimApplied(sTarget, bDamage, tWords) then
 			return true;
 		end
 	end
@@ -2676,4 +2676,28 @@ function onCombatantNumberDrop(tCustom)
 	end
 	local _, bReturn = CombatDropManager.handleActionDropEvent(draginfo, tCustom.sTargetPath);
 	return bReturn;
+end
+
+--
+--	WHAT PLAYERS MAY SEE
+--
+
+-- What a card holds back from the players reaches the GM's copy through a
+-- private update, sent ahead of the card (addCard drains it).
+function revealToGM(tCard, tGMOnly)
+	if next(tGMOnly) == nil then
+		return;
+	end
+	tCard.sCardId = tCard.sCardId or nextCardId();
+	sendCardFieldsUpdate(tCard.sCardId, tGMOnly, true);
+end
+
+-- Moves the named fields of a card out of the players' reach.
+function hideResult(tCard, tGMOnly, ...)
+	for _, sField in ipairs({ ... }) do
+		if (tCard[sField] or "") ~= "" then
+			tGMOnly[sField] = tCard[sField];
+			tCard[sField] = "";
+		end
+	end
 end

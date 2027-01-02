@@ -647,24 +647,8 @@ end
 -- As on the PF2 and Daggerheart cards, and in the ruleset's own chat: a
 -- target's AC only when it is on their side; a save's DC and any outcome
 -- only as the "show results" option (SHRR) allows. What is held back
--- reaches the GM's copy through a private update.
-function revealToGM(tCard, tGMOnly)
-	if next(tGMOnly) == nil then
-		return;
-	end
-	tCard.sCardId = tCard.sCardId or ChatCardsManager.nextCardId();
-	ChatCardsManager.sendCardFieldsUpdate(tCard.sCardId, tGMOnly, true);
-end
-
--- Moves the named fields of a card out of the players' reach.
-function hideResult(tCard, tGMOnly, ...)
-	for _, sField in ipairs({ ... }) do
-		if (tCard[sField] or "") ~= "" then
-			tGMOnly[sField] = tCard[sField];
-			tCard[sField] = "";
-		end
-	end
-end
+-- reaches the GM's copy through a private update. See
+-- ChatCardsManager.hideResult and revealToGM.
 
 --
 --	ATTACKS
@@ -702,10 +686,10 @@ function onAttackResolve(rSource, rTarget, rRoll, rMessage)
 			tDest.sFormula = tCard.sFormula .. " vs " .. rRoll.nDefenseVal;
 		end
 		if not bShowResult then
-			hideResult(tCard, tGMOnly, "sOutcome");
+			ChatCardsManager.hideResult(tCard, tGMOnly, "sOutcome");
 		end
 	end
-	revealToGM(tCard, tGMOnly);
+	ChatCardsManager.revealToGM(tCard, tGMOnly);
 	tCard.sTags = ChatCardsManager.buildTags("attack",
 		{ rSource = rSource, rTarget = rTarget, rRoll = rRoll, sLabel = sLabel });
 	ChatCardsManager.sendCardOOB(tCard, bSecret);
@@ -874,8 +858,8 @@ function onSaveResolve(rSource, ...)
 	local bShowResult = ActionsManager.getShowResultToPlayer(rSource, rOrigin);
 	if not bShowResult then
 		local tGMOnly = {};
-		hideResult(tExtra, tGMOnly, "sLine1", "sOutcome");
-		revealToGM(tExtra, tGMOnly);
+		ChatCardsManager.hideResult(tExtra, tGMOnly, "sLine1", "sOutcome");
+		ChatCardsManager.revealToGM(tExtra, tGMOnly);
 	end
 	ChatCardsManager.sendRollCard(rSource, rRoll, tExtra);
 
@@ -913,8 +897,8 @@ function buildRollCard(rSource, _, rRoll)
 		};
 		if not ActionsManager.getShowResultToPlayer(rSource, nil) then
 			local tGMOnly = {};
-			hideResult(tExtra, tGMOnly, "sLine1", "sOutcome");
-			revealToGM(tExtra, tGMOnly);
+			ChatCardsManager.hideResult(tExtra, tGMOnly, "sLine1", "sOutcome");
+			ChatCardsManager.revealToGM(tExtra, tGMOnly);
 		end
 		return tExtra;
 	elseif (rRoll.sType == "death") or (rRoll.sType == "death_auto") or (rRoll.sSaveType == "death") then
