@@ -525,6 +525,24 @@ end
 -- client that shows the card.
 local _tUpdatableFields = { "sOutcome", "sLine1", "sLine2", "sMods", "sFormula", "sResult1" };
 
+-- Whether this is the damage (or healing) roll against that target, asked
+-- once per applied message (see ChatCardsManager.isAppliedByShownRoll).
+local _bAppliedClaimed = false;
+function claimApplied(sTarget, bDamage)
+	if _bAppliedClaimed or not _tData or (_tData.sLine1 ~= "Target: " .. sTarget) then
+		return false;
+	end
+	local sOutcome = _tData.sOutcome or "";
+	local bKind;
+	if bDamage then
+		bKind = (sOutcome == "Damage");
+	else
+		bKind = (sOutcome == "Healing") or (sOutcome == "Temp HP");
+	end
+	_bAppliedClaimed = bKind;
+	return bKind;
+end
+
 function updateCard(msg)
 	if not _tData then
 		return;

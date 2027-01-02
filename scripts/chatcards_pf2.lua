@@ -725,7 +725,16 @@ _tBuilders.save = function(rSource, rTarget, rRoll, tMessages)
 		sVs = "vs " .. ChatCardsManager.getActorName(rCaster);
 	end
 	if nDC then
-		tExtra.sLine1 = StringManager.trim("DC: " .. nDC .. " " .. sVs);
+		-- The ruleset never prints a save's DC: players read their own
+		-- side's, an NPC's stays with the GM even when the degree is public
+		-- (as on skill actions).
+		local sDC = StringManager.trim("DC: " .. nDC .. " " .. sVs);
+		if not rCaster or isDefensePublic(rCaster) then
+			tExtra.sLine1 = sDC;
+		else
+			tExtra.sLine1 = sVs;
+			revealToGM(tExtra, { sLine1 = sDC });
+		end
 		-- With results hidden from players (SHRR) the degree waits for the
 		-- host's update, which then reaches the GM only.
 		if ActionsManager.getShowResultToPlayer(rSource, rCaster) then
@@ -1460,6 +1469,12 @@ function formatApplyMessage(msg, sText)
 			end
 			tCard.sNotes = sWhy .. "." .. ((tCard.sNotes ~= "") and ("\n" .. tCard.sNotes) or "");
 		end
+	end
+	-- The players' copy without amount, under the roll's own card: nothing
+	-- new to say, unless it brings a button.
+	if not nAmount and (#tTokens == 0) and not tCard.sAction
+			and ChatCardsManager.isAppliedByShownRoll(sTarget, tKind.sVerb == "takes") then
+		return true;
 	end
 	ChatCardsManager.addCard("chatcard_applied", tCard);
 	return true;

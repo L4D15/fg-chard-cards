@@ -641,6 +641,32 @@ function getWeaponProperties(rSource, sLabel)
 end
 
 --
+--	WHAT PLAYERS MAY SEE
+--
+
+-- As on the PF2 and Daggerheart cards, and in the ruleset's own chat: a
+-- target's AC only when it is on their side; a save's DC and any outcome
+-- only as the "show results" option (SHRR) allows. What is held back
+-- reaches the GM's copy through a private update.
+function revealToGM(tCard, tGMOnly)
+	if next(tGMOnly) == nil then
+		return;
+	end
+	tCard.sCardId = tCard.sCardId or ChatCardsManager.nextCardId();
+	ChatCardsManager.sendCardFieldsUpdate(tCard.sCardId, tGMOnly, true);
+end
+
+-- Moves the named fields of a card out of the players' reach.
+function hideResult(tCard, tGMOnly, ...)
+	for _, sField in ipairs({ ... }) do
+		if (tCard[sField] or "") ~= "" then
+			tGMOnly[sField] = tCard[sField];
+			tCard[sField] = "";
+		end
+	end
+end
+
+--
 --	ATTACKS
 --
 
@@ -666,13 +692,20 @@ function onAttackResolve(rSource, rTarget, rRoll, rMessage)
 		sIsGM = (not rSource and Session.IsHost) and "1" or "",
 		sMods = buildAttackModBreakdown(rSource, rTarget, rRoll, sLabel),
 	};
+	local tGMOnly = {};
+	local bShowResult = not rTarget or ActionsManager.getShowResultToPlayer(rSource, rTarget);
 	if rTarget then
-		local sAC = rRoll.nDefenseVal and (" (AC " .. rRoll.nDefenseVal .. ")") or "";
-		tCard.sLine1 = "Target: " .. ChatCardsManager.getActorName(rTarget) .. sAC;
+		tCard.sLine1 = "Target: " .. ChatCardsManager.getActorName(rTarget);
+		if rRoll.nDefenseVal then
+			local tDest = ActorManager.isFaction(rTarget, "friend") and tCard or tGMOnly;
+			tDest.sLine1 = tCard.sLine1 .. " (AC " .. rRoll.nDefenseVal .. ")";
+			tDest.sFormula = tCard.sFormula .. " vs " .. rRoll.nDefenseVal;
+		end
+		if not bShowResult then
+			hideResult(tCard, tGMOnly, "sOutcome");
+		end
 	end
-	if rRoll.nDefenseVal then
-		tCard.sFormula = tCard.sFormula .. " vs " .. rRoll.nDefenseVal;
-	end
+	revealToGM(tCard, tGMOnly);
 	tCard.sTags = ChatCardsManager.buildTags("attack",
 		{ rSource = rSource, rTarget = rTarget, rRoll = rRoll, sLabel = sLabel });
 	ChatCardsManager.sendCardOOB(tCard, bSecret);
@@ -681,10 +714,10 @@ function onAttackResolve(rSource, rTarget, rRoll, rMessage)
 	-- one entry per target, coloured by outcome (neutral without a target);
 	-- "Crit" on either critical, the colour telling hit from miss (as PF2).
 	local sEntry = tostring(rRoll.nTotal or 0);
-	if (rRoll.sResult == "crit") or (rRoll.sResult == "fumble") then
+	if bShowResult and ((rRoll.sResult == "crit") or (rRoll.sResult == "fumble")) then
 		sEntry = sEntry .. " Crit";
 	end
-	ChatCardsManager.sendActionResult(rRoll, "add", sEntry, outcomeStyle(rRoll.sResult));
+	ChatCardsManager.sendActionResult(rRoll, "add", sEntry, bShowResult and outcomeStyle(rRoll.sResult) or "");
 end
 
 -- Row-entry colour from an attack result string.
@@ -830,20 +863,30 @@ function onSaveResolve(rSource, ...)
 	end
 
 	local sAbility = rRoll.sSave or rRoll.sAbility or "";
-	ChatCardsManager.sendRollCard(rSource, rRoll, {
+	local tExtra = {
 		sTitle = "Saving Throw",
 		sLine1 = formatTargetDC(rRoll),
 		sMods = buildRollModBreakdown(rSource, rRoll, StringManager.capitalize(sAbility),
 			{ { sTag = "SAVE", tFilter = { sAbility } } }),
 		sOutcome = outcomeVsDC(rRoll),
-	});
+	};
+	local rOrigin = ((rRoll.sSource or "") ~= "") and ActorManager.resolveActor(rRoll.sSource) or nil;
+	local bShowResult = ActionsManager.getShowResultToPlayer(rSource, rOrigin);
+	if not bShowResult then
+		local tGMOnly = {};
+		hideResult(tExtra, tGMOnly, "sLine1", "sOutcome");
+		revealToGM(tExtra, tGMOnly);
+	end
+	ChatCardsManager.sendRollCard(rSource, rRoll, tExtra);
 
 	-- A save-vs from a power card marks each target's save through the
 	-- desc (rRoll.sSaveDesc); the save resolves here, on the target's side.
 	-- Green = the target saved, red = it failed.
 	local sOutcome = outcomeVsDC(rRoll);
 	local sStyle = "";
-	if sOutcome == "Success" then
+	if not bShowResult then
+		sStyle = "";
+	elseif sOutcome == "Success" then
 		sStyle = "positive";
 	elseif sOutcome == "Failure" then
 		sStyle = "negative";
@@ -861,13 +904,19 @@ local _tDeathResults = {
 };
 function buildRollCard(rSource, _, rRoll)
 	if rRoll.sType == "concentration" then
-		return {
+		local tExtra = {
 			sTitle = "Concentration",
 			sLine1 = formatTargetDC(rRoll),
 			sMods = buildRollModBreakdown(rSource, rRoll, "Constitution",
 				{ { sTag = "SAVE", tFilter = { "constitution" } } }),
 			sOutcome = outcomeVsDC(rRoll),
 		};
+		if not ActionsManager.getShowResultToPlayer(rSource, nil) then
+			local tGMOnly = {};
+			hideResult(tExtra, tGMOnly, "sLine1", "sOutcome");
+			revealToGM(tExtra, tGMOnly);
+		end
+		return tExtra;
 	elseif (rRoll.sType == "death") or (rRoll.sType == "death_auto") or (rRoll.sSaveType == "death") then
 		local sLine1 = "";
 		if rSource and ActorManager.isPC(rSource) then

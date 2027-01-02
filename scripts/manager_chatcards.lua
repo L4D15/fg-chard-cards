@@ -584,11 +584,12 @@ function decodeLogText(sText)
 end
 
 -- Player connect/disconnect, from the engine's user login event (wired in
--- onInit): a frameless notice, like the native chat's own line. The local
--- user's own event is skipped — the joining client would otherwise greet
--- itself on every login.
+-- onInit): a frameless notice, like the native chat's own line. A joining
+-- client skips its own event: it would otherwise greet itself on every
+-- login. The host does not — a second client may join under the GM's own
+-- account.
 function onUserLogin(sUser, bActivated)
-	if ((sUser or "") == "") or (sUser == Session.UserName) then
+	if ((sUser or "") == "") or (not Session.IsHost and (sUser == Session.UserName)) then
 		return;
 	end
 	addNoticeCard(string.format("'%s' %s", sUser, bActivated and "connected" or "disconnected"));
@@ -829,13 +830,17 @@ end
 local MARK_TAG = "CCMARK";
 
 -- Local identity slug for ids minted on this client; makes card and volley
--- ids distinct across clients without any coordination.
+-- ids distinct across clients without any coordination. The name alone does
+-- not: a second client may share the GM's account, and a player who rejoins
+-- counts from 1 again while the others still show their earlier cards. So it
+-- also carries the role and the moment this session first needed it.
+local _sUserSlug = nil;
 local function getUserSlug()
-	local s = (Session.UserName or ""):gsub("[^%w_%-]", "");
-	if s ~= "" then
-		return s;
+	if not _sUserSlug then
+		_sUserSlug = string.format("%s-%s%d", (Session.UserName or ""):gsub("[^%w_%-]", ""),
+			Session.IsHost and "gm" or "user", os.time());
 	end
-	return Session.IsHost and "gm" or "user";
+	return _sUserSlug;
 end
 
 -- Card ids are minted by the sending client (sendPowerCard) and travel in
@@ -1937,6 +1942,26 @@ function getMessageIcon(msg)
 	return "";
 end
 
+-- With results hidden from players (SHRR) their copy of an applied message
+-- says who was damaged or healed but not by how much. Under the card of the
+-- roll that did it, that line adds nothing and reads like a fault, so it is
+-- dropped; without such a card (the GM applying by hand, a hidden roll) it
+-- is the only sign, and stays. A card answers for one message.
+local APPLIED_LOOKBACK = 12;
+function isAppliedByShownRoll(sTarget, bDamage)
+	if not _cList or ((sTarget or "") == "") then
+		return false;
+	end
+	local tWindows = _cList.getWindows();
+	for j = #tWindows, math.max(1, #tWindows - APPLIED_LOOKBACK + 1), -1 do
+		local w = tWindows[j];
+		if (w.getClass() == "chatcard_action") and w.claimApplied and w.claimApplied(sTarget, bDamage) then
+			return true;
+		end
+	end
+	return false;
+end
+
 -- "[Damage (M)] Rapier [7] -> [Ireena Kolyana] [WOUNDED]" ->
 -- "Ireena Kolyana takes 7 damage". The GM's copy carries the amount; the
 -- players' short form does not, so it is optional.
@@ -1947,6 +1972,10 @@ function addApplyBanner(sText, tPhrase)
 		return;
 	end
 	local nValue = tonumber(sText:match("%[(%-?%d+)%]"));
+	if not nValue and sText:match("%->%s*%b[]%s*$")
+			and isAppliedByShownRoll(sTarget, tPhrase.sUnit == "damage") then
+		return;
+	end
 	-- An adapter may word the banner itself (Daggerheart: damage becomes
 	-- HP marked by threshold) — a sentence for the system card, or a
 	-- chatcard_applied table ({ sTarget, sVerb, sAmount, sNotes, sTags });
