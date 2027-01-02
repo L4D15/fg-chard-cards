@@ -106,7 +106,7 @@ local _tSpanish = {
 	["Wounds"] = "Heridas",
 	["Anti-Armor"] = "Antiarmadura",
 	["Bleed"] = "Sangrado",
-	["Crit %s"] = "Herida: %s",
+	["Crit %s"] = "Crít. %s",
 	["Armor reduced %s"] = "Armadura reduce %s",
 	["Armor blocked %s"] = "Armadura bloquea %s",
 	["Armor destroyed"] = "Armadura destruida",
@@ -262,13 +262,13 @@ function onInit()
 		fRun = rollDeathSave,
 	});
 	ChatCardsManager.registerCardAction(ACTION_REVEAL_DEATH_OWNER, {
-		sIcon = "button_toggle_visible",
+		sIcon = "cc_action_reveal",
 		sLabel = L("Reveal to Owner"),
 		fAvailable = isRevealDeathOwnerAvailable,
 		fRun = revealDeathSaveOwner,
 	});
 	ChatCardsManager.registerCardAction(ACTION_REVEAL_DEATH_ALL, {
-		sIcon = "button_toggle_visible",
+		sIcon = "cc_action_reveal",
 		sLabel = L("Reveal to All"),
 		fAvailable = isRevealDeathAllAvailable,
 		fRun = revealDeathSaveAll,
@@ -493,11 +493,11 @@ local function readNote(sToken)
 	end
 	local sGain = sToken:match("^%+(%d+) STRESS$") or sToken:match("^%+(%d+) ESTRÉS$");
 	if sGain then
-		return { sText = L("+%s Stress", sGain), sStyle = "negative" };
+		return { sText = L("+%s Stress", sGain), sStyle = "negative", nStress = tonumber(sGain) };
 	end
 	local sLoss = sToken:match("^%-(%d+) STRESS$") or sToken:match("^%-(%d+) ESTRÉS$");
 	if sLoss then
-		return { sText = L("-%s Stress", sLoss), sStyle = "positive" };
+		return { sText = L("-%s Stress", sLoss), sStyle = "positive", nStress = -tonumber(sLoss) };
 	end
 	-- Stress past the cap: the long forms tell the player what to do with
 	-- the excess, which belongs on the card in full.
@@ -510,12 +510,12 @@ local function readNote(sToken)
 	end
 
 	if (sToken == "PANIC CHECK") or (sToken == "TIRADA DE PÁNICO") then
-		return { sText = L("Panic!"), sStyle = "negative" };
+		return { sText = L("Panic!"), sStyle = "negative", bPanicCheck = true };
 	end
-	if sToken == "-1 MAX WOUNDS" then
+	if (sToken == "-1 MAX WOUNDS") or (sToken == "-1 HERIDAS MÁX.") then
 		return { sText = L("-1 Max Wounds"), sStyle = "negative" };
 	end
-	if (sToken == "CONDITION") or (sToken == "CONDICIÓN") then
+	if sToken:match("^CONDITION") or sToken:match("^CONDICIÓN") then
 		return { sText = L("New Condition"), sStyle = "negative" };
 	end
 
@@ -1637,11 +1637,22 @@ function buildRollCard(rSource, rTarget, rRoll, tMessages)
 	local nUnder = tonumber(sDesc:match("vs (%d+)%]"));
 	local sUnder = (tKind.bUnder and nUnder) and L("Roll under %s", nUnder) or "";
 	if tKind.bLabelLine then
-		tExtra.sLine1 = sLabel;
-		tExtra.sLine2 = sUnder;
+		tExtra.sLine1 = sUnder;
 		if rTarget then
 			local sAt = L("at %s", ChatCardsManager.getActorName(rTarget));
-			tExtra.sLine2 = (tExtra.sLine2 ~= "") and (tExtra.sLine2 .. ", " .. sAt) or StringManager.capitalize(sAt);
+			tExtra.sLine1 = (sUnder ~= "") and (sUnder .. ", " .. sAt) or StringManager.capitalize(sAt);
+		end
+		-- The weapon is the title; damage carries its dice ("Shotgun 4d10"),
+		-- which the card's header draws next to the name.
+		local sFormula = ChatCardsManager.buildDiceFormula(rRoll.aDice, rRoll.nMod or 0);
+		if not tKind.bDraggable then
+			tExtra.sTitle = (sLabel ~= "") and sLabel or tExtra.sTitle;
+		elseif sFormula ~= "" then
+			local sWeapon = sLabel:match("^(.-)%s*%d*d%d+%S*$") or sLabel;
+			tExtra.sLine2 = StringManager.trim(sWeapon .. " " .. sFormula);
+			tExtra.sFormula = sFormula;
+		else
+			tExtra.sLine2 = sLabel;
 		end
 	elseif tKind.bPanic then
 		local sStress = sDesc:match("%((%d+)%)");
@@ -1670,13 +1681,13 @@ function buildRollCard(rSource, rTarget, rRoll, tMessages)
 	return tExtra;
 end
 
--- The stress changes a roll's tags report ("+1 Stress", "-2 Stress").
+-- The stress changes a roll's tags report ("+1 Stress", "-2 Stress"): read
+-- from the tag's own number, as its text may be translated.
 function getStressDeltas(tTags)
 	local tDeltas = {};
 	for _, tTag in ipairs(tTags or {}) do
-		local sDelta = (tTag.sText or ""):match("^([%+%-]%d+) Stress$");
-		if sDelta then
-			table.insert(tDeltas, tonumber(sDelta));
+		if tTag.nStress then
+			table.insert(tDeltas, tTag.nStress);
 		end
 	end
 	return tDeltas;
@@ -1718,7 +1729,7 @@ local PANIC_CARD_FIELD = "sChatCardsPanicCard";
 
 function hasPanicCheckTag(tTags)
 	for _, tTag in ipairs(tTags or {}) do
-		if tTag.sText == L("Panic Check") then
+		if tTag.bPanicCheck then
 			return true;
 		end
 	end

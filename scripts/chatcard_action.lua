@@ -189,6 +189,9 @@ end
 local _tPlainTitles = { ["Damage"] = true, ["Damage Roll"] = true, ["Healing"] = true,
 	-- PF2's carries a "Critical" pill.
 	["Critical Damage"] = true };
+local function isPlainTitle(sTitle)
+	return _tPlainTitles[sTitle] or (sTitle == ChatCardsManager.text("Damage"));
+end
 function drawTitle(t, nMax)
 	ChatCardsManager.clearNamedWidgets(title, VALUE_WIDGET);
 	local sTitle = t.sTitle or "";
@@ -197,7 +200,7 @@ function drawTitle(t, nMax)
 		local sShown = sTitle;
 		if (sName ~= "") and (sName ~= ChatCardsManager.text("Modifier")) and (sName ~= "Base")
 				and not sTitle:lower():find(sName:lower(), 1, true) then
-			if (t.sCardType == "attack") or _tPlainTitles[sTitle] then
+			if (t.sCardType == "attack") or isPlainTitle(sTitle) then
 				sShown = sName;
 			else
 				sShown = sTitle .. ": " .. sName;
@@ -211,7 +214,9 @@ function drawTitle(t, nMax)
 			if sValue ~= "" then
 				title.addTextWidget({
 					name = VALUE_WIDGET .. "1", font = ChatCardsTheme.font("cc_body"), text = sValue,
-					position = "topleft", x = nShown + 4 + math.floor(nValue / 2), y = 9,
+					position = "topleft", x = nShown + 4 + math.floor(nValue / 2),
+					-- The terminal theme's title font sits lower on its line.
+					y = (ChatCardsTheme.getThemeId() == "terminal") and 11 or 9,
 				});
 			end
 			return sField;
@@ -219,7 +224,7 @@ function drawTitle(t, nMax)
 		-- No room for the formula: it is in the total's tooltip, while the
 		-- weapon's or spell's name is nowhere else.
 		if (sField == "sLine2") and (sShown ~= sTitle) then
-			setFittedValue(title, _tPlainTitles[sTitle] and sName or sShown, "cc_headertitle", nMax);
+			setFittedValue(title, isPlainTitle(sTitle) and sName or sShown, "cc_headertitle", nMax);
 			return sField;
 		end
 	end
@@ -231,7 +236,10 @@ end
 -- field both come from; nil when the card has no such single detail.
 function getTitleDetail(t)
 	local sLine2, sFormula = t.sLine2 or "", t.sFormula or "";
-	if ((t.sCardType == "damage") or (t.sCardType == "heal")) and (sFormula ~= "")
+	-- Mothership's damage comes as a plain roll card.
+	local bDamage = (t.sCardType == "damage") or (t.sCardType == "heal")
+		or ((t.sTitle or "") == ChatCardsManager.text("Damage"));
+	if bDamage and (sFormula ~= "")
 			and (sLine2:sub(-#sFormula) == sFormula) then
 		return StringManager.trim(sLine2:sub(1, -#sFormula - 1)), sFormula, "sLine2";
 	end
@@ -373,6 +381,11 @@ local ACTION_GAP = 6;
 -- the art's 5px inset).
 local ACTION_BOTTOM_PAD = 8;
 local _nActionHeight = 0;
+-- A button's icon and the gap to its label, the space between two buttons,
+-- and a row's height when they are stacked (its own 24 plus a gap).
+local ACTION_ICON_W = 32;
+local ACTION_SPACING = 16;
+local ACTION_ROW_H = 28;
 -- Per action spec ("id" or "id:arg"): { sDone, sStyle } once done (here or
 -- reported by updateCard), bPending while its outcome is on the way.
 local _tActionState = {};
@@ -428,6 +441,19 @@ function renderAction()
 	end
 	local tSlots = { actionbutton1, actionbutton2 };
 	_tSlotSpecs = {};
+	-- Two that do not fit side by side go one under the other.
+	local nTogether = ACTION_SPACING;
+	for _, tAction in ipairs(tShown) do
+		local nLabel = measureText(tAction.sText or "", "cc_bodybold");
+		nTogether = nTogether + ACTION_ICON_W + nLabel;
+	end
+	local bStacked = (#tShown == 2) and ((_nBodyWidth or 0) > 0) and (nTogether > _nBodyWidth);
+	actionbutton2.setAnchor("top", "actionanchor", "top", "absolute", bStacked and ACTION_ROW_H or 0);
+	if bStacked then
+		actionbutton2.setAnchor("left", "actionanchor", "left", "absolute", 0);
+	else
+		actionbutton2.setAnchor("left", "actionanchor", "right", "relative", ACTION_SPACING);
+	end
 	local nMax = 0;
 	for i = 1, 2 do
 		local tAction = tShown[i];
@@ -444,6 +470,9 @@ function renderAction()
 			tSlots[i].setLabel("");
 		end
 		nMax = math.max(nMax, nHeight or 0);
+	end
+	if bStacked then
+		nMax = nMax + ACTION_ROW_H;
 	end
 	_nActionHeight = (nMax > 0) and (ACTION_GAP + nMax) or 0;
 end
