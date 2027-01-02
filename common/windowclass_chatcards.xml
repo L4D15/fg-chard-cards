@@ -637,6 +637,10 @@
 						w = ICON_SIZE, h = ICON_SIZE,
 					});
 				end
+				applyTheme();
+			end
+			function applyTheme()
+				text.setColor(ChatCardsTheme.color("notice"));
 			end
 		</script>
 		<sheetdata>

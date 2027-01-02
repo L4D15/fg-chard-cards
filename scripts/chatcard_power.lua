@@ -111,6 +111,9 @@ function toggleDescription()
 	end
 	_bExpanded = not _bExpanded;
 	updateDescription();
+	if _bExpanded then
+		ChatCardsManager.revealCard(self);
+	end
 end
 
 function updateDescription()

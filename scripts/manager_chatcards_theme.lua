@@ -33,6 +33,9 @@ local _tThemes = {
 			headertitle = "FF574F42",  -- = cc_foldtoggle
 			body = "FF1A1A1A",         -- = cc_body / cc_bodybold
 			link_hover = "FF6E5A2A",   -- the gold of cc_headertitle
+			-- Notices have no card under them: a tone that reads on light and
+			-- dark chat boxes alike.
+			notice = "FF787468",
 			fold_hover = "FF3B2A12",
 			positive = "FF2F6010",
 			negative = "FFA32626",
@@ -56,6 +59,7 @@ local _tThemes = {
 			headertitle = "FFA39E92",
 			body = "FFE6E1D6",
 			link_hover = "FFD4B46A",
+			notice = "FF787468",
 			fold_hover = "FFEBDDBC",
 			positive = "FF7CC832",
 			negative = "FFEE7A7A",
@@ -79,6 +83,7 @@ local _tThemes = {
 			headertitle = "FF2FA84F",  -- = cc_foldtoggle
 			body = "FF8CF5A6",         -- = cc_body / cc_bodybold
 			link_hover = "FFFFB000",   -- amber
+			notice = "FF2C8547",
 			fold_hover = "FF66FF88",
 			positive = "FF33FF66",
 			negative = "FFFF5F56",

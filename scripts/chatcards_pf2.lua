@@ -386,6 +386,10 @@ function getTraits(sDesc)
 	local sTraits = (sDesc or ""):match("%[TRAITS ([^%]]*)%]");
 	for _, sTrait in ipairs(StringManager.splitByPattern(sTraits or "", ",", true)) do
 		sTrait = StringManager.trim(sTrait);
+		-- Imported records have them in capitals.
+		if not sTrait:find("%l") then
+			sTrait = sTrait:lower();
+		end
 		if sTrait ~= "" then
 			-- Capitalize words, not units: "Thrown 10 ft.", "Deadly d10".
 			table.insert(tTraits, (sTrait:gsub("(%a)([%w]*)", function(sFirst, sRest)
@@ -1285,7 +1289,13 @@ function sendDamageCard(rSource, rTarget, rRoll, bHeal)
 	-- (critical) 6"), like an itemized attack bonus.
 	local tSegments = {};
 	for _, tInstance in ipairs(getDamageInstances(sDesc)) do
-		table.insert(tSegments, { sText = formatDamageTypes(tInstance.sTypes) .. " " .. tInstance.nTotal });
+		table.insert(tSegments, { sText = formatDamageTypes(tInstance.sTypes) .. " " .. tInstance.nTotal,
+			sType = formatDamageTypes(tInstance.sTypes), sTotal = tostring(tInstance.nTotal) });
+	end
+	-- A single type adds up to the card's total: just its name, as a pill.
+	if (#tSegments == 1) and (tSegments[1].sTotal == sTotal) then
+		table.insert(tTags, { sText = tSegments[1].sType });
+		tSegments = {};
 	end
 
 	local tPortrait = ChatCardsManager.getActorPortrait(rSource);
@@ -1668,7 +1678,19 @@ local function describeTag(sTag, sRest)
 	if sTag == "PCROLL" then
 		-- "PCROLL: reflex {BASIC}{TRAITS:...}{ID:1}": a save the player owes.
 		local sSave = (sRest:match("^(%a+)") or ""):lower();
-		return _tSaveLabels[sSave] and ("must roll a " .. _tSaveLabels[sSave] .. " save") or nil;
+		if not _tSaveLabels[sSave] then
+			return nil;
+		end
+		-- Once rolled, the ruleset keeps it with the result, for the damage.
+		local sResult = sRest:match("RES:%s*([%a ]+)");
+		if sResult then
+			-- The roll may have been a secret one.
+			if not Session.IsHost then
+				return _tSaveLabels[sSave] .. " save rolled";
+			end
+			return _tSaveLabels[sSave] .. " save: " .. sResult:lower();
+		end
+		return "must roll a " .. _tSaveLabels[sSave] .. " save";
 	end
 	if (sTag == "FHEAL") or (sTag == "REGEN") then
 		local sN = sRest:match("^(%d+)$");
@@ -2050,8 +2072,18 @@ local MAX_TURN_EFFECT = 50;
 -- Shortened lines can read alike (two effects opening with the same
 -- clause): each takes the first matching effect not taken yet (tUsed).
 function getTurnEffectName(nodeCT, sLine, tUsed)
-	-- "(Slowed: 1)" is an effect only the GM sees, "IMMUNE: bleed*" a cut one.
-	local sCode = (sLine:match("^%((.*)%)$") or sLine):gsub("%*$", "");
+	-- "(Slowed: 1)" is an effect only the GM sees, "IMMUNE: bleed*" a cut
+	-- one, "Bless* [10]" one with that much time left (rounds, or its unit).
+	local sCode, sTime = sLine:match("^%((.*)%)$") or sLine, "";
+	local sLeft, sUnit = sCode:match("%s*%[(%d+)%s*(%a*)%]$");
+	if sLeft then
+		sCode = sCode:gsub("%s*%[%d+%s*%a*%]$", "");
+		if sUnit == "" then
+			sUnit = (sLeft == "1") and "round" or "rounds";
+		end
+		sTime = " (" .. sLeft .. " " .. sUnit .. ")";
+	end
+	sCode = sCode:gsub("%*$", "");
 	for _, nodeEffect in ipairs(nodeCT and UtilityManager.getNodeSortedChildren(nodeCT, "effects") or {}) do
 		local sLabel = DB.getValue(nodeEffect, "label", "");
 		local sPath = DB.getPath(nodeEffect);
@@ -2060,7 +2092,7 @@ function getTurnEffectName(nodeCT, sLine, tUsed)
 			local sCharEffect = DB.getValue(nodeEffect, "chareffectlinknode", "");
 			local sName = (sCharEffect ~= "") and DB.getValue(DB.findNode(sCharEffect), "name", "") or "";
 			if sName ~= "" then
-				return sName;
+				return sName .. sTime;
 			end
 			sCode = sLabel;
 			break;
@@ -2072,7 +2104,7 @@ function getTurnEffectName(nodeCT, sLine, tUsed)
 	if #sName > MAX_TURN_EFFECT then
 		sName = (sName:match("^([^;]+);") or sName) .. "\226\128\166";
 	end
-	return sName;
+	return sName .. sTime;
 end
 
 -- Hero point awards (party sheet) and spending (double-click on the sheet).

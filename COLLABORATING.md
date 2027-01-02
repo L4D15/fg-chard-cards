@@ -375,8 +375,8 @@ manager and `ChatCardsCore`.
    There is no read/notify API on the chat control (extensions that read
    history resort to the campaign's `chatlog.html` on disk).
 3. **Theming**: cards do not follow the FG theme on their own; the GM picks
-   a matching card theme in Options (see Card themes). The hope/fear cards,
-   die glyphs and portrait badges are shared by every card theme.
+   a matching card theme in Options (see Card themes). The fear card
+   and the die glyphs are shared by every card theme.
 
 Resolved during playtesting: card heights (windows size to their `sizer`
 control), local echo (receive fires for own messages), duplicate attack

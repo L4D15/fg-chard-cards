@@ -331,6 +331,14 @@ function addCard(sClass, tData)
 	return w;
 end
 
+-- A card that just grew: the chat's last one would grow out of sight.
+function revealCard(w)
+	local tWindows = _cList and _cList.getWindows() or {};
+	if tWindows[#tWindows] == w then
+		_cList.scrollToWindow(w, nil, true);
+	end
+end
+
 -- The GM switched the card theme (the option callback fires on every
 -- client): re-skin the cards already in the list. applyWindow covers what the
 -- windowclass XML sets; each card's applyTheme redraws its own widgets.

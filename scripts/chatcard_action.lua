@@ -186,7 +186,9 @@ end
 -- name ("Greatsword +9", "Bolt Beacon d8+2") where the card's outcome or dice
 -- already say it is an attack, damage or healing. A list of modifiers, or a
 -- text too long for the header, stays in the body. Returns the field it took.
-local _tPlainTitles = { ["Damage"] = true, ["Damage Roll"] = true, ["Healing"] = true };
+local _tPlainTitles = { ["Damage"] = true, ["Damage Roll"] = true, ["Healing"] = true,
+	-- PF2's carries a "Critical" pill.
+	["Critical Damage"] = true };
 function drawTitle(t, nMax)
 	ChatCardsManager.clearNamedWidgets(title, VALUE_WIDGET);
 	local sTitle = t.sTitle or "";
@@ -212,6 +214,12 @@ function drawTitle(t, nMax)
 					position = "topleft", x = nShown + 4 + math.floor(nValue / 2), y = 9,
 				});
 			end
+			return sField;
+		end
+		-- No room for the formula: it is in the total's tooltip, while the
+		-- weapon's or spell's name is nowhere else.
+		if (sField == "sLine2") and (sShown ~= sTitle) then
+			setFittedValue(title, _tPlainTitles[sTitle] and sName or sShown, "cc_headertitle", nMax);
 			return sField;
 		end
 	end
@@ -1018,4 +1026,7 @@ end
 function onMoreDice()
 	_bDiceOpen = not _bDiceOpen;
 	layoutCard();
+	if _bDiceOpen then
+		ChatCardsManager.revealCard(self);
+	end
 end
