@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="iso-8859-1"?>
 <root>
 	<!-- SHARED art: used as-is whatever card theme the GM picks: the
-	     Daggerheart hope/fear cards and dice tints (system colours), sheet
+	     Daggerheart fear card and dice tints (system colours), sheet
 	     buttons, die glyphs (white art tinted from Lua), portrait layers.
 	     The themed set (card frames, pills, text fonts) lives in
 	     graphics/themes/<id>/theme.xml; see manager_chatcards_theme.lua. -->
@@ -40,14 +40,10 @@
 		<bitmap file="graphics/frames/cc_rowshade.png" />
 		<offset>2,2,2,2</offset>
 	</framedef>
-	<!-- Hope / fear economy cards (Daggerheart): gold and dark indigo card
-	     art, 256px with rounded corners — the offset bands must contain
-	     the corner radius and edge shadow. The fear card is dark, so its
-	     text uses the cc_*_light fonts. -->
-	<framedef name="cc_card_hope">
-		<bitmap file="graphics/frames/cc_card_hope.png" />
-		<offset>12,12,12,12</offset>
-	</framedef>
+	<!-- Fear economy card (Daggerheart): dark indigo art, 256px with rounded
+	     corners (the offset bands must contain the corner radius and edge
+	     shadow), the same in every theme, so its text uses the cc_*_light
+	     fonts. The hope card is themed. -->
 	<framedef name="cc_card_fear">
 		<bitmap file="graphics/frames/cc_card_fear.png" />
 		<offset>12,12,12,12</offset>
@@ -64,6 +60,7 @@
 	     failure cross), drawn beside the row's result numbers -->
 	<icon name="cc_icon_success" file="graphics/icons/cc_icon_success.png" />
 	<icon name="cc_icon_failure" file="graphics/icons/cc_icon_failure.png" />
+	<icon name="cc_action_reveal" file="graphics/icons/cc_action_reveal.png" />
 	<!-- Power card group headers: a white strip tinted by the script
 	     (Design/gen_rule.py) -->
 	<icon name="cc_rule" file="graphics/icons/cc_rule.png" />
@@ -88,39 +85,20 @@
 	</portraitset>
 
 	<!-- ===== FONTS ===== -->
-	<!-- Fixed dark ink for the hope card's gold art, which keeps its colours
-	     in every theme (the themed cc_body may be light). Same faces and
-	     colour as the parchment theme's cc_body / cc_bodybold. -->
-	<font name="cc_body_ink">
-		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="14" />
-		<color value="#1A1A1A" />
-	</font>
-	<font name="cc_bodybold_ink">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
-		<color value="#1A1A1A" />
-	</font>
 	<!-- Light variants of the body pair, for text on dark card art (the
 	     fear card). A linked segment in these must carry sColor #FFFFFF so
 	     the hover restore keeps it light (see setRichText). -->
 	<font name="cc_body_light">
-		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="14" />
+		<ttf file="graphics/fonts/NotoSansCC-Regular.ttf" name="Noto Sans CC" size="14" />
 		<color value="#FFFFFF" />
 	</font>
 	<font name="cc_bodybold_light">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="14" />
 		<color value="#FFFFFF" />
 	</font>
 	<!-- Unused. -->
 	<font name="cc_formula">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="13" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="13" />
 		<color value="#FFFFFF" />
-	</font>
-	<!-- Unused at present. The power card's type line ("Level 1 Spell · Abjuration"): the same
-	     italic gold as the roll card's player name (cc_subtitle) — secondary
-	     detail hanging off a heading — but its own font so either can be
-	     restyled alone. -->
-	<font name="cc_powertype">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
-		<color value="#8A7340" />
 	</font>
 </root>

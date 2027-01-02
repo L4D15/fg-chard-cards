@@ -508,6 +508,34 @@ dedicated badge; anything else falls back to a "?" icon. Speech cards read
 the message's own chat asset and fall back to a name lookup with
 `ChatIdentityManager.getAssetByName`.
 
+### 2027-01-02 — UX pass on the dark theme
+- **Card actions stay frameless**: square icon on the left, label on the
+  right, like FG's own character sheets and the power rows. A raised
+  `cc_card_button` base was tried and dropped: consistency with the rest of
+  FG's UI wins over a more obvious button. Done, a check takes the icon's
+  place (a cross would read as "it failed").
+- **Pills.** White on the green pill was 3.3:1, now 4.9:1; the neutral pill
+  matched the system card's own colour and has an outline
+  (`Design/gen_pill_colors.py`, and `TONES` in `gen_dark_theme.py`).
+- **Hope is themed**: gold on parchment, deep amber on the dark themes, as
+  is the "?" avatar. Fear keeps its indigo everywhere.
+- **Header.** The roll's title is the gold line; who rolled is the name's
+  tooltip. A critical's outcome sits on a pill and tints the total; damage
+  and healing amounts are red and green; a turn shows its portrait.
+- **Roll cards keep one height.** Beside the total goes one row of dice, four
+  at most; with more, the first ones and a "+" tile that unfolds them all
+  under the header, per client (no count on it: "+2" beside dice reads as a
+  modifier). Fewer show where the title would be cut.
+- **The formula is a tooltip** ("2d12+2 vs 15") on the dice, the total and
+  the outcome: secondary, but always there.
+- **The title takes the single modifier or the formula** ("Fortitude Save
+  +5", "Bolt Beacon d8+2"); several modifiers, or a text that does not fit,
+  stay in the body. Empty lines take no room, and a lone short line shares
+  its row with the pills. Coloured edges per card type were mocked up and
+  passed over for this plainer version.
+- **Links** sit on a system card: the theme's text may not read on FG's own
+  chat box.
+
 ### 2027-01-01 — UX pass: contrast, one action style, header order
 From a design review of every PF2 card (screenshots in FG, contrast measured
 on the rendered pixels):

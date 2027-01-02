@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 OUT = "/home/ladis/.smiteworks/fgdata/extensions/ChatCards/graphics/frames"
 ICONS = "/home/ladis/.smiteworks/fgdata/extensions/ChatCards/graphics/icons"
-FONT = "/home/ladis/.smiteworks/fgdata/extensions/ChatCards/graphics/fonts/NotoSans-Bold.ttf"
+FONT = "/home/ladis/.smiteworks/fgdata/extensions/ChatCards/graphics/fonts/NotoSansCC-Bold.ttf"
 
 # Unified gold #B49D5D (from the reference mockup): header bars, card
 # borders, and the avatar border all share this color.

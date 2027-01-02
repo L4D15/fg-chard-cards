@@ -18,7 +18,6 @@ local LINE_HEIGHT = 18;
 -- The sentence control's left/right anchors, for its width before the
 -- first layout (see chatcard_effect.lua).
 local INSET = 17;
-local FALLBACK_WIDTH = 300;
 
 local _tData = nil;
 local _nRenderedWidth = nil;
@@ -84,7 +83,7 @@ local function getActionState(sSpec)
 		return "done", tState.sDone, tState.sStyle;
 	end
 	if tState.bPending then
-		return "done", ChatCardsManager.getCardActionPendingLabel(sSpec);
+		return "done", ChatCardsManager.getCardActionPendingLabel(sSpec), "pending";
 	end
 	if tState.bDone or ChatCardsManager.isCardActionDone(sSpec, _tData) then
 		return "done", ChatCardsManager.getCardActionDoneLabel(sSpec);
@@ -270,15 +269,7 @@ function renderSentence()
 end
 
 function getSentenceWidth()
-	local nWidth = sentence.getSize();
-	if (nWidth or 0) > 0 then
-		return nWidth;
-	end
-	local nCardWidth = getSize();
-	if (nCardWidth or 0) > (2 * INSET) then
-		return nCardWidth - (2 * INSET);
-	end
-	return FALLBACK_WIDTH;
+	return ChatCardsManager.getCardTextWidth(self, sentence, INSET);
 end
 
 -- The full stop rides on the last segment, so it never wraps alone.
@@ -288,6 +279,10 @@ function getSentenceSegments()
 	local sTarget = _tData.sTarget or "";
 	local sAmount = _tData.sAmount or "";
 	local sVerb = _tData.sVerb or "";
+	-- The adapter says what the amount is for its target: "negative"
+	-- (damage) or "positive" (healing); plain when neither (no damage).
+	local sTone = _tData.sTone or "";
+	local sAmountColor = (sTone ~= "") and ChatCardsTheme.color(sTone) or nil;
 
 	local tSegments = {};
 	local tTarget = ChatCardsManager.applyActorLink(
@@ -299,11 +294,11 @@ function getSentenceSegments()
 		-- "takes **14 damage** out of 27.": what landed after armour,
 		-- against what was rolled.
 		table.insert(tSegments, { sText = sVerb, sFont = sFontText });
-		table.insert(tSegments, { sText = sAmount, sFont = sFontBold });
+		table.insert(tSegments, { sText = sAmount, sFont = sFontBold, sColor = sAmountColor });
 		table.insert(tSegments, { sText = sOf .. ".", sFont = sFontText });
 	elseif sAmount ~= "" then
 		table.insert(tSegments, { sText = sVerb, sFont = sFontText });
-		table.insert(tSegments, { sText = sAmount .. ".", sFont = sFontBold });
+		table.insert(tSegments, { sText = sAmount .. ".", sFont = sFontBold, sColor = sAmountColor });
 	else
 		table.insert(tSegments, { sText = sVerb .. ".", sFont = sFontText });
 	end

@@ -31,7 +31,8 @@ their own card, in the spirit of modern VTT chat streams.
   links dropped into chat become shared link cards; dice, numbers and
   strings drop onto the card list as they did onto the chat window.
 - **Speech & story** — talk, emotes, OOC and whispers show as speech bubbles
-  with character portraits; story text becomes narration cards. Character
+  with character portraits, and several in a row from the same speaker share
+  one; story text becomes narration cards. Character
   names link to their sheets (respecting GM-only records).
 - **System messages, readable** — turn and round changes, applied and expired
   effects, and "takes N damage" results are rewritten as plain sentences on
@@ -127,4 +128,5 @@ Design documentation (reference mockup, decision log) lives in
 ChatCards is released under the [MIT License](LICENSE). The bundled fonts
 keep their own licences, included next to them in `graphics/fonts/`: Noto
 Sans (Apache License 2.0), VT323 and IBM Plex Mono (SIL Open Font License
-1.1).
+1.1). All of them are modified to add Pathfinder's action symbols; the
+modified Plex is named ChatCards Mono.

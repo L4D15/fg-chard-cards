@@ -208,12 +208,23 @@ function text(s)
 	return s;
 end
 
+-- Length of the chat log when the campaign loaded: this load's lines are
+-- after it, those of earlier sessions before. nil once there is nothing
+-- (left) to wait for.
+local _nLogStart = nil;
+-- The messages received while waiting. They have their own cards, so their
+-- lines in the log are not announcements.
+local _tReceivedWhileLoading = {};
+
 function processClear()
 	clearCards();
 end
 
 function clearCards()
 	_tPending = {};
+	-- The announcements are part of what was cleared.
+	_nLogStart = nil;
+	_tReceivedWhileLoading = {};
 	if _cList then
 		-- closeAll releases the id registry card by card (onClose).
 		_cList.closeAll();
@@ -275,6 +286,11 @@ function addCard(sClass, tData)
 		table.insert(_tPending, { sClass = sClass, tData = tData });
 		return;
 	end
+	-- The native chat may not have changed its layout since the load: put
+	-- the announcements in place before the first card that is not one.
+	if _nLogStart and (sClass ~= "chatcard_announcement") then
+		onNativeChatGrown();
+	end
 
 	-- Adjacent same-kind merging: the list's LAST card gets first refusal
 	-- of the payload (a card class opts in by defining absorbCard) — so
@@ -313,6 +329,14 @@ function addCard(sClass, tData)
 	end
 	_cList.scrollToWindow(w, nil, true);
 	return w;
+end
+
+-- A card that just grew: the chat's last one would grow out of sight.
+function revealCard(w)
+	local tWindows = _cList and _cList.getWindows() or {};
+	if tWindows[#tWindows] == w then
+		_cList.scrollToWindow(w, nil, true);
+	end
 end
 
 -- The GM switched the card theme (the option callback fires on every
@@ -355,10 +379,6 @@ end
 -- version) at load, swapped for the real texts once they are in the log.
 -- Where the log can't be read the stand-ins stay.
 
--- Length of the chat log when the campaign loaded: this load's lines are
--- after it, those of earlier sessions before. nil once there is nothing
--- (left) to wait for.
-local _nLogStart = nil;
 local LOAD_BLOCK_START = ">Fantasy Grounds - v";
 
 function readChatLog()
@@ -425,6 +445,7 @@ function onNativeChatGrown()
 		return;
 	end
 	_nLogStart = nil;
+	_tReceivedWhileLoading = {};
 	for _, w in ipairs(_cList.getWindows()) do
 		if w.bLoadLine then
 			w.close();
@@ -492,6 +513,7 @@ end
 -- line of its own after it: <a href="https://...">(LINK)</a><br />
 function parseLoadAnnouncements(sLog, nStart)
 	local tLines = {};
+	local bSkipped = false;
 	local nBlock = sLog:find(LOAD_BLOCK_START, nStart, true);
 	if not nBlock then
 		return tLines;
@@ -502,14 +524,33 @@ function parseLoadAnnouncements(sLog, nStart)
 		local sText = sLine:match("^<font[^>]*>(.*)</font><br />$");
 		local sURL = sLine:match('^<a href="([^"]*)">.*</a><br />$');
 		if sText then
-			table.insert(tLines, { sText = decodeLogText(sText), sURL = "" });
+			sText = decodeLogText(sText);
+			bSkipped = isReceivedLine(sText);
+			if not bSkipped then
+				table.insert(tLines, { sText = sText, sURL = "" });
+			end
 		elseif sURL and (#tLines > 0) then
-			tLines[#tLines].sURL = decodeLogText(sURL);
+			if not bSkipped then
+				tLines[#tLines].sURL = decodeLogText(sURL);
+			end
 		else
 			break;
 		end
 	end
 	return tLines;
+end
+
+-- Whether a log line is a message that got its own card. The log puts the
+-- speaker in front ("GM: text") and words line breaks its own way, so the
+-- spaces don't count.
+function isReceivedLine(sLine)
+	local sPlain = sLine:gsub("%s", "");
+	for _, sText in ipairs(_tReceivedWhileLoading) do
+		if (sPlain == sText) or (sPlain:sub(-(#sText + 1)) == ":" .. sText) then
+			return true;
+		end
+	end
+	return false;
 end
 
 -- FG's strings are UTF-8, and its Lua has no utf8 library.
@@ -543,11 +584,12 @@ function decodeLogText(sText)
 end
 
 -- Player connect/disconnect, from the engine's user login event (wired in
--- onInit): a frameless notice, like the native chat's own line. The local
--- user's own event is skipped — the joining client would otherwise greet
--- itself on every login.
+-- onInit): a frameless notice, like the native chat's own line. A joining
+-- client skips its own event: it would otherwise greet itself on every
+-- login. The host does not — a second client may join under the GM's own
+-- account.
 function onUserLogin(sUser, bActivated)
-	if ((sUser or "") == "") or (sUser == Session.UserName) then
+	if ((sUser or "") == "") or (not Session.IsHost and (sUser == Session.UserName)) then
 		return;
 	end
 	addNoticeCard(string.format("'%s' %s", sUser, bActivated and "connected" or "disconnected"));
@@ -788,13 +830,17 @@ end
 local MARK_TAG = "CCMARK";
 
 -- Local identity slug for ids minted on this client; makes card and volley
--- ids distinct across clients without any coordination.
+-- ids distinct across clients without any coordination. The name alone does
+-- not: a second client may share the GM's account, and a player who rejoins
+-- counts from 1 again while the others still show their earlier cards. So it
+-- also carries the role and the moment this session first needed it.
+local _sUserSlug = nil;
 local function getUserSlug()
-	local s = (Session.UserName or ""):gsub("[^%w_%-]", "");
-	if s ~= "" then
-		return s;
+	if not _sUserSlug then
+		_sUserSlug = string.format("%s-%s%d", (Session.UserName or ""):gsub("[^%w_%-]", ""),
+			Session.IsHost and "gm" or "user", os.time());
 	end
-	return Session.IsHost and "gm" or "user";
+	return _sUserSlug;
 end
 
 -- Card ids are minted by the sending client (sendPowerCard) and travel in
@@ -1382,13 +1428,13 @@ function getCardActionIcon(sSpec, tData)
 	return callCardAction(tAction.fIcon, tData, sArg) or tAction.sIcon or "";
 end
 
--- The card header's "who rolled" line, or "" when it says nothing the
--- card does not: the GM on a creature that is not a player character, or
--- a player on their own character. It shows when someone acts for another
--- (the GM rolling for a PC, a player for a companion they do not own).
-function getCardSubtitle(t)
+-- The tooltip of a card's name: who sent it (sFormat, "Rolled by %s"), or ""
+-- when that says nothing the card does not: the GM on a creature that is
+-- not a player character, or a player on their own character. It shows when
+-- someone acts for another (the GM rolling for a PC).
+function getUserNote(t, sFormat)
 	local sSub = (t and t.sSub) or "";
-	if sSub == "" then
+	if (sSub == "") or (sSub == t.sName) then
 		return "";
 	end
 	local sActorNode = t.sActorNode or "";
@@ -1400,7 +1446,7 @@ function getCardSubtitle(t)
 	if bPC and nodeActor and (DB.getOwner(nodeActor) == sSub) then
 		return "";
 	end
-	return sSub;
+	return string.format(text(sFormat), sSub);
 end
 
 function getCardActionLabel(sSpec, tData)
@@ -1509,6 +1555,12 @@ function onReceiveMessage(msg)
 	-- secrecy for cards is enforced at the OOB source via rRoll.bSecret.
 
 	local sText = msg.text or "";
+	if _nLogStart then
+		local sPlain = decodeLogText(sText):gsub("%s", "");
+		if sPlain ~= "" then
+			table.insert(_tReceivedWhileLoading, sPlain);
+		end
+	end
 
 	-- Defensive: if dice ever do arrive, the roll is already carded via OOB.
 	if msg.dice and #msg.dice > 0 then
@@ -1559,6 +1611,7 @@ function onReceiveMessage(msg)
 			sName = msg.sender,
 			sSub = getSpeakerUser(msg),
 			sText = sText,
+			sMode = msg.mode,
 			sActorNode = rSpeaker and ActorManager.getCreatureNodeName(rSpeaker) or "",
 			sIconAsset = tPortrait.sIconAsset,
 			sTokenAsset = tPortrait.sTokenAsset,
@@ -1604,9 +1657,9 @@ function formatSystemNotice(sText)
 	if sRound then
 		return "chatcard_round", { sText = sRound };
 	end
-	local sTurn = formatTurnNotice(sText);
-	if sTurn then
-		return "chatcard_system", { sText = sTurn };
+	local sName, sDetail = parseTurnNotice(sText);
+	if sName then
+		return getTurnCard(sName, sDetail);
 	end
 	-- The effect card composes its own sentence: it needs the pieces apart to
 	-- render the names in bold.
@@ -1630,20 +1683,31 @@ function formatRoundNotice(sText)
 	return StringManager.capitalize(sTag:lower()) .. " " .. sNumber;
 end
 
--- "[TURN] Wololo" -> "It's Wololo's turn". With the "show effects
--- on turn" option (RSHE) the engine appends the actor's effects as further
--- indented lines, so only the first line is rewritten and the rest is kept.
-function formatTurnNotice(sText)
-	local sFirstLine, sRest = sText:match("^([^\r\n]*)([\r\n].*)$");
-	if not sFirstLine then
-		sFirstLine = sText;
-		sRest = "";
-	end
+-- "[TURN] Wololo" -> "Wololo" and, with the "show effects on turn" option
+-- (RSHE), the actor's effects, which the engine appends as indented lines.
+function parseTurnNotice(sText)
+	local sFirstLine, sRest = sText:match("^([^\r\n]*)[\r\n]*(.*)$");
 	local sTag, sName = sFirstLine:match("^%[([^%]]+)%]%s*(.-)%s*$");
 	if (sTag ~= Interface.getString("combat_tag_turn")) or (sName == "") then
 		return nil;
 	end
-	return string.format(text("It's %s's turn"), sName) .. sRest;
+	return sName, sRest;
+end
+
+-- The turn card's class and data: a plain system card when there is no
+-- portrait to show.
+function getTurnCard(sName, sDetail, rActor)
+	rActor = rActor or findActorBySenderName(sName);
+	local sSentence = string.format(text("It's %s's turn"), sName);
+	local t = getActorPortrait(rActor);
+	sDetail = StringManager.trim(sDetail or "");
+	if (t.sIconAsset == "") and (t.sTokenAsset == "") then
+		return "chatcard_system", { sText = sSentence .. ((sDetail ~= "") and ("\n" .. sDetail) or "") };
+	end
+	t.sText = sSentence;
+	t.sDetail = sDetail;
+	t.sActorNode = ActorManager.getCreatureNodeName(rActor) or "";
+	return "chatcard_turn", t;
 end
 
 -- The effect-applied notice, from EffectManager.onEffectAddNotify:
@@ -1731,6 +1795,10 @@ function parseEffectNotice(sText)
 			sLogic = sDescLogic;
 		else
 			sName, sLogic = sDescName, sDescLogic;
+			-- Named by its rules ("+3 AC"): not the same line twice.
+			if (sLogic or ""):gsub("%.$", ""):lower() == sName:lower() then
+				sLogic = "";
+			end
 		end
 	end
 	return {
@@ -1848,7 +1916,8 @@ end
 -- opening straight with a rules tag ("AC: 3", "LIGHT: 20 light").
 function hasEffectName(sEffect)
 	local sName, _, sSep = splitEffectName(sEffect or "");
-	return (sName ~= "") and (sSep ~= ":");
+	-- "@ADVATK" is a tag too.
+	return (sName ~= "") and (sSep ~= ":") and (sName:sub(1, 1) ~= "@");
 end
 
 -- The received copy of a message carries its icon in msg.assets, as
@@ -1873,6 +1942,26 @@ function getMessageIcon(msg)
 	return "";
 end
 
+-- With results hidden from players (SHRR) their copy of an applied message
+-- says who was damaged or healed but not by how much. Under the card of the
+-- roll that did it, that line adds nothing and reads like a fault, so it is
+-- dropped; without such a card (the GM applying by hand, a hidden roll) it
+-- is the only sign, and stays. A card answers for one message.
+local APPLIED_LOOKBACK = 12;
+function isAppliedByShownRoll(sTarget, bDamage, tWords)
+	if not _cList or ((sTarget or "") == "") then
+		return false;
+	end
+	local tWindows = _cList.getWindows();
+	for j = #tWindows, math.max(1, #tWindows - APPLIED_LOOKBACK + 1), -1 do
+		local w = tWindows[j];
+		if (w.getClass() == "chatcard_action") and w.claimApplied and w.claimApplied(sTarget, bDamage, tWords) then
+			return true;
+		end
+	end
+	return false;
+end
+
 -- "[Damage (M)] Rapier [7] -> [Ireena Kolyana] [WOUNDED]" ->
 -- "Ireena Kolyana takes 7 damage". The GM's copy carries the amount; the
 -- players' short form does not, so it is optional.
@@ -1883,6 +1972,10 @@ function addApplyBanner(sText, tPhrase)
 		return;
 	end
 	local nValue = tonumber(sText:match("%[(%-?%d+)%]"));
+	if not nValue and sText:match("%->%s*%b[]%s*$")
+			and isAppliedByShownRoll(sTarget, tPhrase.sUnit == "damage") then
+		return;
+	end
 	-- An adapter may word the banner itself (Daggerheart: damage becomes
 	-- HP marked by threshold) — a sentence for the system card, or a
 	-- chatcard_applied table ({ sTarget, sVerb, sAmount, sNotes, sTags });
@@ -1914,6 +2007,11 @@ function cleanRollText(s)
 		s = sTag .. ": " .. sRest;
 	end
 	s = s:gsub("%s*%[[^%]]*%]", "");
+	-- Nothing but the tag ("[INIT]"): no colon left hanging.
+	s = s:gsub(":%s*$", "");
+	if s == "Init" then
+		s = "Initiative";
+	end
 	return s;
 end
 
@@ -1982,9 +2080,9 @@ end
 -- The words do NOT reflow by themselves, so the caller has to render again
 -- when its width changes (see chatcard_effect.lua's onLayoutSizeChanged).
 
--- Stands in for the space between words: a measured widget reports the width
--- of its glyphs, and trailing spaces cannot be relied on to survive that
--- measurement, so the pen advances by a fixed gap instead.
+-- Words of one segment on one line share a widget, so the font spaces them.
+-- Between segments the pen advances by a fixed gap: a measured widget reports
+-- the width of its glyphs, without trailing spaces.
 local RICH_WORD_GAP = 4;
 local RICH_WIDGET_NAME = "richword";
 
@@ -2024,6 +2122,67 @@ function clearNamedWidgets(cControl, sPrefix)
 	end
 end
 
+-- Shrink a text widget's text to nMax pixels with a trailing ellipsis;
+-- returns the width actually used and the text shown. Bytes of a partial
+-- UTF-8 sequence are dropped together so a cut never splits a character.
+function fitTextWidget(wgt, sText, nMax)
+	local nW = wgt.getSize() or 0;
+	local sShown = sText;
+	while (nW > nMax) and (#sText > 1) do
+		repeat
+			sText = sText:sub(1, -2);
+		until (#sText == 0) or (sText:byte(-1) < 0x80) or (sText:byte(-1) >= 0xC0);
+		if sText:byte(-1) and (sText:byte(-1) >= 0xC0) then
+			sText = sText:sub(1, -2);
+		end
+		sShown = sText .. "...";
+		wgt.setText(sShown);
+		nW = wgt.getSize() or 0;
+	end
+	return nW, sShown;
+end
+
+-- The width a card's text control has to fill: its own, or before the first
+-- layout the card's, or the width the list will give the card. Starting from
+-- the real one matters: a card first made too tall leaves a gap under it.
+local FALLBACK_TEXT_WIDTH = 300;
+function getCardTextWidth(wCard, cControl, nInset)
+	local nWidth = cControl and cControl.getSize() or 0;
+	if nWidth > 0 then
+		return nWidth;
+	end
+	nWidth = wCard.getSize() or 0;
+	if nWidth <= 0 then
+		nWidth = _cList and _cList.getSize() or 0;
+	end
+	if nWidth > (2 * nInset) then
+		return nWidth - (2 * nInset);
+	end
+	return FALLBACK_TEXT_WIDTH;
+end
+
+-- A text's width in a theme font (cControl only lends a place to draw the
+-- probe), and the text itself, cut to nMax when given.
+local PROBE_WIDGET = "ccprobe";
+function measureText(cControl, sText, sFont, nMax)
+	if sText == "" then
+		return 0, "";
+	end
+	local wProbe = cControl.addTextWidget({
+		name = PROBE_WIDGET, font = ChatCardsTheme.font(sFont), text = sText,
+		position = "topleft", x = 0, y = 0,
+	});
+	if not wProbe then
+		return 0, sText;
+	end
+	local nWidth = wProbe.getSize() or 0;
+	if nMax then
+		nWidth, sText = fitTextWidget(wProbe, sText, nMax);
+	end
+	wProbe.destroy();
+	return nWidth, sText;
+end
+
 function clearRichText(cControl)
 	clearNamedWidgets(cControl, RICH_WIDGET_NAME);
 end
@@ -2032,74 +2191,104 @@ end
 -- the first line), so the caller can size its control. Segments may carry
 -- sLinkClass/sLinkPath to make their words clickable — the link events are
 -- handled here (see the cc_rich_sentence template), so the caller only
--- marks the segments.
+-- marks the segments. nGap on a bNewLine segment leaves that much room above
+-- it (paragraphs); bJoin sets a segment right against the one before it
+-- (the ";" after a symbol).
 function setRichText(cControl, tSegments, nWidth, nLineHeight, nTopPad)
 	clearRichText(cControl);
 
-	nTopPad = nTopPad or 0;
 	local tWords = {};
 	local nX = 0;
-	local nY = nTopPad;
-	local nLines = 1;
+	local nY = nTopPad or 0;
 	local nIndex = 0;
+	local function newLine()
+		nX = 0;
+		nY = nY + nLineHeight;
+	end
+	local function addRun(nSegment, tSegment, sText)
+		nIndex = nIndex + 1;
+		local wRun = cControl.addTextWidget({
+			name = RICH_WIDGET_NAME .. nIndex,
+			font = tSegment.sFont or ChatCardsTheme.font("cc_body"),
+			text = sText,
+			position = "topleft", x = 0, y = 0,
+		});
+		if wRun and tSegment.sColor then
+			wRun.setColor(tSegment.sColor);
+		end
+		return wRun;
+	end
+	local function placeRun(nSegment, wRun, nRunWidth)
+		-- Widgets are positioned by their centre.
+		wRun.setPosition("topleft",
+			nX + math.floor(nRunWidth / 2),
+			nY + math.floor(nLineHeight / 2));
+		table.insert(tWords, {
+			nSegment = nSegment,
+			sWidget = RICH_WIDGET_NAME .. nIndex,
+			x = nX, y = nY,
+			w = nRunWidth, h = nLineHeight,
+		});
+		nX = nX + nRunWidth + RICH_WORD_GAP;
+	end
+
 	for nSegment, tSegment in ipairs(tSegments or {}) do
 		-- A segment marked bNewLine starts on a line of its own (the action
 		-- card's one-result-per-line list).
 		if tSegment.bNewLine and (nX > 0) then
-			nX = 0;
-			nY = nY + nLineHeight;
-			nLines = nLines + 1;
+			newLine();
+			nY = nY + (tSegment.nGap or 0);
+		elseif tSegment.bJoin and (nX > 0) then
+			nX = nX - RICH_WORD_GAP;
 		end
-		-- Line breaks inside a segment's text are honoured (the power
-		-- description's paragraphs); segment boundaries still flow inline.
+		-- Line breaks inside a segment's text are honoured; segment
+		-- boundaries still flow inline.
 		local bFirstLine = true;
 		for sLine in tostring(tSegment.sText or ""):gmatch("[^\r\n]+") do
 			if not bFirstLine and (nX > 0) then
-				nX = 0;
-				nY = nY + nLineHeight;
-				nLines = nLines + 1;
+				newLine();
 			end
 			bFirstLine = false;
+			-- The run grows word by word until the next one would overrun.
+			local wRun, sRun, nRun = nil, "", 0;
 			for sWord in sLine:gmatch("%S+") do
-				nIndex = nIndex + 1;
-				local wWord = cControl.addTextWidget({
-					name = RICH_WIDGET_NAME .. nIndex,
-					font = tSegment.sFont or ChatCardsTheme.font("cc_body"),
-					text = sWord,
-					position = "topleft", x = 0, y = 0,
-				});
-				if wWord then
-					if tSegment.sColor then
-						wWord.setColor(tSegment.sColor);
+				if not wRun then
+					wRun = addRun(nSegment, tSegment, sWord);
+					sRun = sWord;
+					nRun = wRun and (wRun.getSize() or 0) or 0;
+					-- A word wider than the card has nowhere better to go
+					-- than the start of a line.
+					if (nX > 0) and ((nX + nRun) > nWidth) then
+						newLine();
 					end
-					local nWordWidth = wWord.getSize() or 0;
-					-- Wrap before a word that would overrun, unless it is the
-					-- first on its line: a word wider than the card has
-					-- nowhere better to go.
-					if (nX > 0) and ((nX + nWordWidth) > nWidth) then
-						nX = 0;
-						nY = nY + nLineHeight;
-						nLines = nLines + 1;
+				else
+					local sTry = sRun .. " " .. sWord;
+					wRun.setText(sTry);
+					local nTry = wRun.getSize() or 0;
+					if (nX + nTry) > nWidth then
+						wRun.setText(sRun);
+						placeRun(nSegment, wRun, nRun);
+						newLine();
+						wRun = addRun(nSegment, tSegment, sWord);
+						sRun = sWord;
+						nRun = wRun and (wRun.getSize() or 0) or 0;
+					else
+						sRun, nRun = sTry, nTry;
 					end
-					-- Widgets are positioned by their centre.
-					wWord.setPosition("topleft",
-						nX + math.floor(nWordWidth / 2),
-						nY + math.floor(nLineHeight / 2));
-					table.insert(tWords, {
-						nSegment = nSegment,
-						sWidget = RICH_WIDGET_NAME .. nIndex,
-						x = nX, y = nY,
-						w = nWordWidth, h = nLineHeight,
-					});
-					nX = nX + nWordWidth + RICH_WORD_GAP;
 				end
+				if not wRun then
+					break;
+				end
+			end
+			if wRun then
+				placeRun(nSegment, wRun, nRun);
 			end
 		end
 	end
 	-- Kept for the link event handlers (onRichTextClick/Hover); a re-render
 	-- replaces it, so any hover tint from the old layout is gone with it.
 	_tRichState[cControl] = { tWords = tWords, tSegments = tSegments or {} };
-	return nTopPad + (nLines * nLineHeight), tWords;
+	return nY + nLineHeight, tWords;
 end
 
 -- Which segment a control-local point is over, from setRichText's word
@@ -2191,7 +2380,7 @@ end
 
 -- Whole-control links (the header name on action and speech cards).
 -- sNormalToken names the theme colour of the control's font ("name",
--- "headertitle", "body"), restored on hover end and on a theme change.
+-- "title", "body"), restored on hover end and on a theme change.
 function setControlLink(cControl, sClass, sPath, sNormalToken)
 	if sClass and sPath then
 		_tControlLinks[cControl] = { sClass = sClass, sPath = sPath, sNormal = sNormalToken };
@@ -2230,7 +2419,9 @@ function onLinkControlHover(cControl, bOver)
 	if cControl.setHoverCursor then
 		cControl.setHoverCursor(bOver and "hand" or "arrow");
 	end
-	cControl.setColor(ChatCardsTheme.color(bOver and "link_hover" or tLink.sNormal));
+	-- A title is as gold as the hover colour: it takes the name's.
+	local sHover = (tLink.sNormal == "title") and "name" or "link_hover";
+	cControl.setColor(ChatCardsTheme.color(bOver and sHover or tLink.sNormal));
 end
 
 -- ===== Actor links =====
@@ -2485,4 +2676,28 @@ function onCombatantNumberDrop(tCustom)
 	end
 	local _, bReturn = CombatDropManager.handleActionDropEvent(draginfo, tCustom.sTargetPath);
 	return bReturn;
+end
+
+--
+--	WHAT PLAYERS MAY SEE
+--
+
+-- What a card holds back from the players reaches the GM's copy through a
+-- private update, sent ahead of the card (addCard drains it).
+function revealToGM(tCard, tGMOnly)
+	if next(tGMOnly) == nil then
+		return;
+	end
+	tCard.sCardId = tCard.sCardId or nextCardId();
+	sendCardFieldsUpdate(tCard.sCardId, tGMOnly, true);
+end
+
+-- Moves the named fields of a card out of the players' reach.
+function hideResult(tCard, tGMOnly, ...)
+	for _, sField in ipairs({ ... }) do
+		if (tCard[sField] or "") ~= "" then
+			tGMOnly[sField] = tCard[sField];
+			tCard[sField] = "";
+		end
+	end
 end

@@ -2,7 +2,7 @@
 
 An old green-phosphor CRT: near-black cards with a thin phosphor border
 that glows into the card and out over the inter-card gap, amber for the
-accents (effect cards, subtitles, links on hover), VT323 for the big
+accents (effect cards, roll titles, links on hover), VT323 for the big
 display text (names, headers, totals, banners) and IBM Plex Mono for
 everything read at length. Writes graphics/themes/terminal/: the frame and
 icon PNGs and theme.xml with every themed name suffixed "__terminal".
@@ -47,20 +47,17 @@ TAG_NEGATIVE = (255, 95, 86)    # #FF5F56
 # ----- Fonts: (file, face name, size, colour). VT323's capitals are ~0.8
 # of Noto's at the same size, IBM Plex Mono's run ~1.2x wider: sizes are
 # scaled to keep the cards' line heights and widths close to parchment.
-VT = ("graphics/fonts/VT323-Regular.ttf", "VT323 Regular")
-MONO = ("graphics/fonts/IBMPlexMono-Regular.ttf", "IBM Plex Mono Regular")
-MONO_B = ("graphics/fonts/IBMPlexMono-Bold.ttf", "IBM Plex Mono Bold")
-MONO_I = ("graphics/fonts/IBMPlexMono-Italic.ttf", "IBM Plex Mono Italic")
+VT = ("graphics/fonts/VT323-Regular.ttf", "VT323 CC Regular")
+MONO = ("graphics/fonts/ChatCardsMono-Regular.ttf", "ChatCards Mono Regular")
+MONO_B = ("graphics/fonts/ChatCardsMono-Bold.ttf", "ChatCards Mono Bold")
+MONO_I = ("graphics/fonts/ChatCardsMono-Italic.ttf", "ChatCards Mono Italic")
 FONTS = {
     "cc_name": (*VT, 24, "#66FF88"),
-    "cc_headertitle": (*VT, 19, "#2FA84F"),
-    "cc_subtitle": (*MONO_I, 12, "#E0A030"),
+    "cc_headertitle": (*VT, 19, "#E0A030"),
     "cc_body": (*MONO, 13, "#8CF5A6"),
     "cc_bodybold": (*MONO_B, 13, "#8CF5A6"),
     "cc_chip": (*MONO_B, 9, "#8CF5A6"),
     "cc_total": (*VT, 36, "#B8FFC8"),
-    "cc_success": (*MONO_B, 11, "#33FF66"),
-    "cc_failure": (*MONO_B, 11, "#FF5F56"),
     "cc_outcome": (*MONO_B, 11, "#E0A030"),
     "cc_die": (*MONO_B, 11, "#D8FFE0"),
     "cc_story": (*MONO_I, 13, "#8CF5A6"),
@@ -209,6 +206,8 @@ def build_images():
         "graphics/frames/cc_card.png": phosphor_frame(CARD_FILL, BORDER, PHOSPHOR),
         "graphics/frames/cc_system_card.png": phosphor_frame(SYSTEM_FILL, BORDER_DIM, PHOSPHOR),
         "graphics/frames/cc_effect_card.png": phosphor_frame(EFFECT_FILL, AMBER_BORDER, AMBER),
+        # Daggerheart's hope, in full amber.
+        "graphics/frames/cc_card_hope.png": phosphor_frame((58, 42, 6), AMBER, AMBER),
         "graphics/frames/cc_speak_area.png": speech_bubble(),
         "graphics/frames/cc_tag_neutral.png": masked("graphics/frames/cc_tag_neutral.png", TAG_NEUTRAL, BORDER),
         # Square-cornered tile, outlined in full phosphor: a button, not a pill.

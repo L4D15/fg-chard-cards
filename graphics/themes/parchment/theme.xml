@@ -35,6 +35,11 @@
 		<bitmap file="graphics/frames/cc_effect_card.png" />
 		<offset>10,10,10,10</offset>
 	</framedef>
+	<!-- Hope economy card (Daggerheart), gold. -->
+	<framedef name="cc_card_hope">
+		<bitmap file="graphics/frames/cc_card_hope.png" />
+		<offset>12,12,12,12</offset>
+	</framedef>
 	<!-- Speech bubble for spoken text. The tail sits in the top 6 rows at
 	     x=6..14, so the LEFT slice (16) must contain it whole or the 9-slice
 	     stretch would smear it, and the TOP slice (10) covers the tail plus
@@ -86,66 +91,54 @@
 	     fold toggle): keep the theme's colour table in
 	     manager_chatcards_theme.lua in step. -->
 	<font name="cc_name">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="17" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="17" />
 		<color value="#3B2A12" />
 	</font>
 	<!-- Roll-type label inside the result area: muted, sits on the card art -->
 	<font name="cc_headertitle">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
-		<color value="#574F42" />
-	</font>
-	<font name="cc_subtitle">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="14" />
 		<color value="#6E5A2A" />
 	</font>
 	<font name="cc_body">
-		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="14" />
+		<ttf file="graphics/fonts/NotoSansCC-Regular.ttf" name="Noto Sans CC" size="14" />
 		<color value="#1A1A1A" />
 	</font>
 	<font name="cc_bodybold">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="14" />
 		<color value="#1A1A1A" />
 	</font>
 	<font name="cc_chip">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="10" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="10" />
 		<color value="#FFFFFF" />
 	</font>
 	<font name="cc_total">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="26" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="26" />
 		<color value="#222222" />
 	</font>
-	<font name="cc_success">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
-		<color value="#23692A" />
-	</font>
-	<font name="cc_failure">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
-		<color value="#A32626" />
-	</font>
 	<font name="cc_outcome">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="12" />
 		<color value="#6E5A2A" />
 	</font>
 	<font name="cc_die">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="12" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="12" />
 		<color value="#FFFFFF" />
 	</font>
 	<!-- Story / narration text: italic, same colour as the body text. -->
 	<font name="cc_story">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="14" />
+		<ttf file="graphics/fonts/NotoSansCC-Italic.ttf" name="Noto Sans CC Italic" size="14" />
 		<color value="#1A1A1A" />
 	</font>
 	<!-- Apply banners: same colour as the card body text (#1A1A1A), kept as
 	     its own font so they can be restyled independently. -->
 	<font name="cc_bannertext">
-		<ttf file="graphics/fonts/NotoSans-Bold.ttf" name="Noto Sans Bold" size="14" />
+		<ttf file="graphics/fonts/NotoSansCC-Bold.ttf" name="Noto Sans CC Bold" size="14" />
 		<color value="#1A1A1A" />
 	</font>
 	<!-- The rules text of an effect ("20 light; [D: 1 hour]"), under the effect
 	     card's sentence: a muted mauve of its own, matching the effect card's
 	     art rather than the gold detail lines. -->
 	<font name="cc_effectlogic">
-		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="13" />
+		<ttf file="graphics/fonts/NotoSansCC-Regular.ttf" name="Noto Sans CC" size="13" />
 		<color value="#4E3449" />
 	</font>
 	<!-- The power card's "Show/Hide description" fold toggle: italic like the
@@ -153,13 +146,13 @@
 	     the "Actions" header. The toggle's script tints it on hover, and
 	     restores the theme's headertitle colour. -->
 	<font name="cc_foldtoggle">
-		<ttf file="graphics/fonts/NotoSans-Regular.ttf" name="Noto Sans" size="13" />
+		<ttf file="graphics/fonts/NotoSansCC-Regular.ttf" name="Noto Sans CC" size="13" />
 		<color value="#574F42" />
 	</font>
 	<!-- Engine/system notices: muted italic, so announcements, errors and
 	     turn/effect chatter read as background noise next to the cards. -->
 	<font name="cc_notice">
-		<ttf file="graphics/fonts/NotoSans-Italic.ttf" name="Noto Sans Italic" size="13" />
+		<ttf file="graphics/fonts/NotoSansCC-Italic.ttf" name="Noto Sans CC Italic" size="13" />
 		<color value="#5F5B52" />
 	</font>
 </root>

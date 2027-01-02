@@ -28,11 +28,16 @@ local _tThemes = {
 		sSuffix = "",
 		tColors = {
 			name = "FF3B2A12",         -- = cc_name
-			headertitle = "FF574F42",  -- = cc_headertitle / cc_foldtoggle
+			title = "FF6E5A2A",        -- = cc_headertitle / cc_outcome
+			total = "FF222222",        -- = cc_total
+			headertitle = "FF574F42",  -- = cc_foldtoggle
 			body = "FF1A1A1A",         -- = cc_body / cc_bodybold
-			link_hover = "FF6E5A2A",   -- the gold of cc_subtitle
+			link_hover = "FF6E5A2A",   -- the gold of cc_headertitle
+			-- Notices have no card under them: a tone that reads on light and
+			-- dark chat boxes alike.
+			notice = "FF787468",
 			fold_hover = "FF3B2A12",
-			positive = "FF23692A",
+			positive = "FF2F6010",
 			negative = "FFA32626",
 			-- The die art is white so it can be tinted here: a ~90% shade of
 			-- the neutral pill, so the shapes read against the card.
@@ -49,9 +54,12 @@ local _tThemes = {
 		sSuffix = "__dark",
 		tColors = {
 			name = "FFEBDDBC",
+			title = "FFC9A95C",
+			total = "FFF2EDE2",
 			headertitle = "FFA39E92",
 			body = "FFE6E1D6",
 			link_hover = "FFD4B46A",
+			notice = "FF787468",
 			fold_hover = "FFEBDDBC",
 			positive = "FF7CC832",
 			negative = "FFEE7A7A",
@@ -70,9 +78,12 @@ local _tThemes = {
 		sSuffix = "__terminal",
 		tColors = {
 			name = "FF66FF88",         -- = cc_name
-			headertitle = "FF2FA84F",  -- = cc_headertitle / cc_foldtoggle
+			title = "FFE0A030",        -- = cc_headertitle / cc_outcome
+			total = "FFB8FFC8",        -- = cc_total
+			headertitle = "FF2FA84F",  -- = cc_foldtoggle
 			body = "FF8CF5A6",         -- = cc_body / cc_bodybold
 			link_hover = "FFFFB000",   -- amber
+			notice = "FF2C8547",
 			fold_hover = "FF66FF88",
 			positive = "FF33FF66",
 			negative = "FFFF5F56",
@@ -98,29 +109,31 @@ local _tThemeOrder = { "parchment", "dark", "terminal" };
 -- (widgets, rich text) is the card script's job, in its applyTheme.
 local _tClassSkins = {
 	chatcard_system = { sFrame = "cc_system_card", tFonts = { text = "cc_bannertext" } },
+	chatcard_turn = { sFrame = "cc_system_card", tFonts = { text = "cc_name", detail = "cc_body" } },
 	chatcard_round = { sFrame = "cc_system_card", tFonts = { text = "cc_bannertext" } },
 	chatcard_effect = { sFrame = "cc_effect_card" },
+	chatcard_hope = { sFrame = "cc_card_hope" },
 	chatcard_resource_system = { sFrame = "cc_system_card" },
 	chatcard_applied = { sFrame = "cc_system_card" },
 	chatcard_announcement = {
 		sFrame = "cc_system_card",
-		tFonts = { title = "cc_bodybold", text = "cc_notice", site = "cc_subtitle" },
+		tFonts = { title = "cc_bodybold", text = "cc_notice", site = "cc_outcome" },
 	},
 	chatcard_notice = { tFonts = { text = "cc_notice" } },
-	chatcard_link = { tFonts = { name = "cc_body" } },
+	chatcard_link = { sFrame = "cc_system_card", tFonts = { name = "cc_body" } },
 	chatcard_story = { sFrame = "cc_card", tFonts = { text = "cc_story" } },
 	chatcard_speech = {
 		sFrame = "cc_card",
-		tFonts = { name = "cc_name", subtitle = "cc_subtitle", text = "cc_body" },
+		tFonts = { name = "cc_name", text = "cc_body" },
 		tControlFrames = { text = { "cc_speak_area", 8, 12, 8, 6 } },
 	},
 	chatcard_power = {
 		sFrame = "cc_card",
-		tFonts = { name = "cc_name", subtitle = "cc_subtitle", title = "cc_headertitle", desctoggle = "cc_foldtoggle" },
+		tFonts = { name = "cc_name", title = "cc_headertitle", desctoggle = "cc_foldtoggle" },
 	},
 	chatcard_action = {
 		sFrame = "cc_card",
-		tFonts = { name = "cc_name", subtitle = "cc_subtitle", title = "cc_headertitle", total = "cc_total" },
+		tFonts = { name = "cc_name", title = "cc_headertitle", total = "cc_total" },
 	},
 };
 

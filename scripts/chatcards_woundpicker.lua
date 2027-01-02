@@ -30,6 +30,8 @@ function setContext(t)
 	local sTarget = (t and t.sTarget) or "";
 	local nCount = (t and t.nCount) or 1;
 	prompt.setValue(sTarget .. ": " .. ((nCount > 1) and L("%s wounds", nCount) or L("1 wound")));
+	-- The ruleset's utility window is dark and its text fonts are black.
+	prompt.setColor("FFFFFFFF");
 end
 
 function pickType(n)

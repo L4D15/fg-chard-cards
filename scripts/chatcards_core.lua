@@ -228,7 +228,35 @@ local function isSwallowing()
 	return tFrame and tFrame.bSwallow;
 end
 
+-- A ruleset that applies damage while it resolves the roll (Mothership, when
+-- the host rolls) says what landed before the roll has its card. The
+-- messages fn picks wait, and go out after the card.
+local _fLateMessageTest = nil;
+function setLateMessageTest(fn)
+	_fLateMessageTest = fn;
+end
+
+local function holdLateMessage(sFunction, msg, ...)
+	local tFrame = _tResolveFrames[#_tResolveFrames];
+	if not tFrame or not _fLateMessageTest or not _fLateMessageTest(msg) then
+		return false;
+	end
+	tFrame.tLate = tFrame.tLate or {};
+	table.insert(tFrame.tLate, { sFunction = sFunction, nArgs = select("#", ...), msg = msg, ... });
+	return true;
+end
+
+local function releaseLateMessages(tFrame)
+	for _, t in ipairs(tFrame.tLate or {}) do
+		Comm[t.sFunction](t.msg, unpack(t, 1, t.nArgs));
+	end
+	tFrame.tLate = nil;
+end
+
 function onResolveDeliver(msg, ...)
+	if holdLateMessage("deliverChatMessage", msg, ...) then
+		return;
+	end
 	recordResolveMessage(msg);
 	if isSwallowing() then
 		return;
@@ -237,6 +265,9 @@ function onResolveDeliver(msg, ...)
 end
 
 function onResolveAdd(msg, ...)
+	if holdLateMessage("addChatMessage", msg, ...) then
+		return;
+	end
 	recordResolveMessage(msg);
 	if isSwallowing() then
 		return;
@@ -265,6 +296,7 @@ local function resolveRecording(rSource, rTarget, rRoll, bSwallow)
 	-- The ruleset's own errors surface as they would without the wrap,
 	-- once the Comm functions are restored.
 	if not bOK then
+		releaseLateMessages(tFrame);
 		error(vError, 0);
 	end
 	return tFrame;
@@ -278,6 +310,9 @@ function onResolveAction(rSource, rTarget, rRoll)
 	-- it went nowhere.
 	local bEffect = (rRoll.sType == "effect");
 	local bUntargetedRow = bEffect and not rTarget and (ChatCardsManager.getRollMark(rRoll) ~= nil);
+	-- Read before resolving: 5E turns a death save into a "save" on the way,
+	-- a type whose own hook it never went through.
+	local sRollType = rRoll.sType or "";
 	local tMessages = resolveRecording(rSource, rTarget, rRoll, bUntargetedRow);
 
 	-- A power card's Effect row reports from the resolution, which covers
@@ -290,7 +325,12 @@ function onResolveAction(rSource, rTarget, rRoll)
 		ChatCardsManager.sendActionResult(rRoll, "set", "", "positive");
 	end
 
-	if _tDedicatedTypes[rRoll.sType or ""] then
+	sendResolvedCard(rSource, rTarget, rRoll, sRollType, tMessages);
+	releaseLateMessages(tMessages);
+end
+
+function sendResolvedCard(rSource, rTarget, rRoll, sRollType, tMessages)
+	if _tDedicatedTypes[sRollType] then
 		return;
 	end
 	if #(rRoll.aDice or {}) == 0 then
@@ -421,9 +461,19 @@ function setPowerDescriptionBuilder(fn)
 	_fPowerDescriptionBuilder = fn;
 end
 
+-- Bold survives as **bold**, which the power card draws
+-- (chatcard_power.lua getDescriptionSegments).
 function flattenFormattedText(s)
-	s = (s or ""):gsub("</p>%s*<p>", "\r"):gsub("<br%s*/?>", "\r"):gsub("</?li>", "\r"):gsub("<[^>]->", "");
-	s = s:gsub("&amp;", "&"):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", "\""):gsub("&#39;", "'");
+	s = (s or ""):gsub("</[ph]>", "\r"):gsub("<br%s*/?>", "\r"):gsub("</?li>", "\r");
+	s = s:gsub("<b>(%s*)([^<]-)(%s*)</b>", function(sBefore, sText, sAfter)
+		return sBefore .. ((sText ~= "") and ("**" .. sText .. "**") or "") .. sAfter;
+	end);
+	s = s:gsub("<[^>]->", "");
+	s = s:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", "\"");
+	s = s:gsub("&#(%d+);", function(sCode)
+		return ChatCardsManager.encodeUTF8(tonumber(sCode));
+	end);
+	s = s:gsub("&amp;", "&");
 	s = s:gsub("\r%s*\r+", "\r");
 	return StringManager.trim(s);
 end
@@ -442,9 +492,7 @@ function getPowerDescription(nodePower)
 	if s == "" then
 		s = DB.getValue(nodePower, "text", "");
 	end
-	s = s:gsub("</p>%s*<p>", "\r"):gsub("<br%s*/?>", "\r"):gsub("<[^>]->", "");
-	s = s:gsub("&amp;", "&"):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", "\""):gsub("&#39;", "'");
-	return StringManager.trim(s);
+	return flattenFormattedText(s);
 end
 
 --

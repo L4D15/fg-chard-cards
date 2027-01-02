@@ -170,6 +170,7 @@ function onInit()
 	ChatCardsManager.registerMessageFormatter(formatPCRollNotice);
 	ChatCardsManager.setEffectDescriber(describeEffect);
 	ChatCardsManager.registerMessageFormatter(formatActivityMessage);
+	ChatCardsManager.registerMessageFormatter(formatSharedActivity);
 	ChatCardsManager.registerMessageFormatter(formatActivityResult);
 
 	-- The attack's defense value, for the card's "vs AC" (called qualified
@@ -385,6 +386,10 @@ function getTraits(sDesc)
 	local sTraits = (sDesc or ""):match("%[TRAITS ([^%]]*)%]");
 	for _, sTrait in ipairs(StringManager.splitByPattern(sTraits or "", ",", true)) do
 		sTrait = StringManager.trim(sTrait);
+		-- Imported records have them in capitals.
+		if not sTrait:find("%l") then
+			sTrait = sTrait:lower();
+		end
 		if sTrait ~= "" then
 			-- Capitalize words, not units: "Thrown 10 ft.", "Deadly d10".
 			table.insert(tTraits, (sTrait:gsub("(%a)([%w]*)", function(sFirst, sRest)
@@ -720,7 +725,16 @@ _tBuilders.save = function(rSource, rTarget, rRoll, tMessages)
 		sVs = "vs " .. ChatCardsManager.getActorName(rCaster);
 	end
 	if nDC then
-		tExtra.sLine1 = StringManager.trim("DC: " .. nDC .. " " .. sVs);
+		-- The ruleset never prints a save's DC: players read their own
+		-- side's, an NPC's stays with the GM even when the degree is public
+		-- (as on skill actions).
+		local sDC = StringManager.trim("DC: " .. nDC .. " " .. sVs);
+		if not rCaster or isDefensePublic(rCaster) then
+			tExtra.sLine1 = sDC;
+		else
+			tExtra.sLine1 = sVs;
+			revealToGM(tExtra, { sLine1 = sDC });
+		end
 		-- With results hidden from players (SHRR) the degree waits for the
 		-- host's update, which then reaches the GM only.
 		if ActionsManager.getShowResultToPlayer(rSource, rCaster) then
@@ -947,7 +961,7 @@ function getActivityResultText(sActionNodeName, sDegree)
 	for _, sField in ipairs(tFields) do
 		local sText = DB.getValue(nodeAction, "..." .. sField, "");
 		if sText ~= "" then
-			return StringManager.trim(replaceActionGlyphs(ChatCardsCore.flattenFormattedText(sText)));
+			return StringManager.trim(convertActionText(ChatCardsCore.flattenFormattedText(sText)));
 		end
 	end
 	return nil;
@@ -1284,7 +1298,13 @@ function sendDamageCard(rSource, rTarget, rRoll, bHeal)
 	-- (critical) 6"), like an itemized attack bonus.
 	local tSegments = {};
 	for _, tInstance in ipairs(getDamageInstances(sDesc)) do
-		table.insert(tSegments, { sText = formatDamageTypes(tInstance.sTypes) .. " " .. tInstance.nTotal });
+		table.insert(tSegments, { sText = formatDamageTypes(tInstance.sTypes) .. " " .. tInstance.nTotal,
+			sType = formatDamageTypes(tInstance.sTypes), sTotal = tostring(tInstance.nTotal) });
+	end
+	-- A single type adds up to the card's total: just its name, as a pill.
+	if (#tSegments == 1) and (tSegments[1].sTotal == sTotal) then
+		table.insert(tTags, { sText = tSegments[1].sType });
+		tSegments = {};
 	end
 
 	local tPortrait = ChatCardsManager.getActorPortrait(rSource);
@@ -1423,6 +1443,7 @@ function formatApplyMessage(msg, sText)
 		tCard.sAmount = "no damage";
 	else
 		tCard.sAmount = sAmount .. " " .. tKind.sUnit;
+		tCard.sTone = (tKind.sVerb == "takes") and "negative" or "positive";
 	end
 	tCard.sNotes = table.concat(tLines, "\n");
 	tCard.sTags = ChatCardsManager.encodeTags(tTags);
@@ -1448,6 +1469,12 @@ function formatApplyMessage(msg, sText)
 			end
 			tCard.sNotes = sWhy .. "." .. ((tCard.sNotes ~= "") and ("\n" .. tCard.sNotes) or "");
 		end
+	end
+	-- The players' copy without amount, under the roll's own card: nothing
+	-- new to say, unless it brings a button.
+	if not nAmount and (#tTokens == 0) and not tCard.sAction
+			and ChatCardsManager.isAppliedByShownRoll(sTarget, tKind.sVerb == "takes") then
+		return true;
 	end
 	ChatCardsManager.addCard("chatcard_applied", tCard);
 	return true;
@@ -1666,7 +1693,19 @@ local function describeTag(sTag, sRest)
 	if sTag == "PCROLL" then
 		-- "PCROLL: reflex {BASIC}{TRAITS:...}{ID:1}": a save the player owes.
 		local sSave = (sRest:match("^(%a+)") or ""):lower();
-		return _tSaveLabels[sSave] and ("must roll a " .. _tSaveLabels[sSave] .. " save") or nil;
+		if not _tSaveLabels[sSave] then
+			return nil;
+		end
+		-- Once rolled, the ruleset keeps it with the result, for the damage.
+		local sResult = sRest:match("RES:%s*([%a ]+)");
+		if sResult then
+			-- The roll may have been a secret one.
+			if not Session.IsHost then
+				return _tSaveLabels[sSave] .. " save rolled";
+			end
+			return _tSaveLabels[sSave] .. " save: " .. sResult:lower();
+		end
+		return "must roll a " .. _tSaveLabels[sSave] .. " save";
 	end
 	if (sTag == "FHEAL") or (sTag == "REGEN") then
 		local sN = sRest:match("^(%d+)$");
@@ -2009,8 +2048,7 @@ function formatTurnMessage(msg, sText)
 		return false;
 	end
 	local nodeCT = findCTByName(sName);
-	local sSentence = string.format(ChatCardsManager.text("It's %s's turn"), sName)
-		.. " (Speed " .. sSpeed .. " ft.)";
+	local sDetail = "Speed " .. sSpeed .. " ft.";
 	-- The actor's effects (the "show effects on turn" option appends one
 	-- per line, in their code) by the names players know them by.
 	local tNames = {};
@@ -2022,16 +2060,16 @@ function formatTurnMessage(msg, sText)
 		end
 	end
 	if #tNames > 0 then
-		sSentence = sSentence .. "\nEffects: " .. table.concat(tNames, ", ");
+		sDetail = sDetail .. "\nEffects: " .. table.concat(tNames, ", ");
 	end
-	ChatCardsManager.addCard("chatcard_system", { sText = sSentence });
-	-- A dying PC's turn: a card with the recovery check.
 	local rActor = nodeCT and ActorManager.resolveActor(nodeCT);
+	ChatCardsManager.addCard(ChatCardsManager.getTurnCard(sName, sDetail, rActor));
+	-- A dying PC's turn: a card with the recovery check.
 	local nodeChar = rActor and ActorManager.isPC(rActor) and ActorManager.getCreatureNode(rActor);
 	local nDying = nodeChar and DB.getValue(nodeChar, "hp.dying", 0) or 0;
 	if nDying > 0 then
 		ChatCardsManager.addCard("chatcard_applied", {
-			sTarget = sName, sVerb = "is", sAmount = "Dying " .. nDying, sOf = "",
+			sTarget = sName, sVerb = "is", sAmount = "Dying " .. nDying, sOf = "", sTone = "negative",
 			sNotes = "Recovery check: flat DC " .. (10 + nDying),
 			sTags = "",
 			sActorNode = ActorManager.getCreatureNodeName(rActor),
@@ -2041,6 +2079,7 @@ function formatTurnMessage(msg, sText)
 	return true;
 end
 
+local MAX_TURN_EFFECT = 50;
 -- An effect line of the turn notice ("IFT: CUSTOM(Hunt Prey Arabus)*":
 -- with the "shorten effects" option only the first clause, marked '*') by
 -- its display name: the character-sheet ability it comes from ("Hunt
@@ -2048,7 +2087,18 @@ end
 -- Shortened lines can read alike (two effects opening with the same
 -- clause): each takes the first matching effect not taken yet (tUsed).
 function getTurnEffectName(nodeCT, sLine, tUsed)
-	local sCode = sLine:gsub("%*$", "");
+	-- "(Slowed: 1)" is an effect only the GM sees, "IMMUNE: bleed*" a cut
+	-- one, "Bless* [10]" one with that much time left (rounds, or its unit).
+	local sCode, sTime = sLine:match("^%((.*)%)$") or sLine, "";
+	local sLeft, sUnit = sCode:match("%s*%[(%d+)%s*(%a*)%]$");
+	if sLeft then
+		sCode = sCode:gsub("%s*%[%d+%s*%a*%]$", "");
+		if sUnit == "" then
+			sUnit = (sLeft == "1") and "round" or "rounds";
+		end
+		sTime = " (" .. sLeft .. " " .. sUnit .. ")";
+	end
+	sCode = sCode:gsub("%*$", "");
 	for _, nodeEffect in ipairs(nodeCT and UtilityManager.getNodeSortedChildren(nodeCT, "effects") or {}) do
 		local sLabel = DB.getValue(nodeEffect, "label", "");
 		local sPath = DB.getPath(nodeEffect);
@@ -2057,13 +2107,19 @@ function getTurnEffectName(nodeCT, sLine, tUsed)
 			local sCharEffect = DB.getValue(nodeEffect, "chareffectlinknode", "");
 			local sName = (sCharEffect ~= "") and DB.getValue(DB.findNode(sCharEffect), "name", "") or "";
 			if sName ~= "" then
-				return sName;
+				return sName .. sTime;
 			end
 			sCode = sLabel;
 			break;
 		end
 	end
-	return describeEffect(sCode, true) or sCode;
+	local sName = describeEffect(sCode, true) or sCode;
+	-- A creature's immunities and weaknesses come as one long effect: its
+	-- first piece, cut as the ruleset's own notice cuts it.
+	if #sName > MAX_TURN_EFFECT then
+		sName = (sName:match("^([^;]+);") or sName) .. "\226\128\166";
+	end
+	return sName .. sTime;
 end
 
 -- Hero point awards (party sheet) and spending (double-click on the sheet).
@@ -2282,7 +2338,7 @@ function getSpellActionText(nodeAction, tData, bWithState)
 end
 
 function getSpellActionTooltip(nodeAction, tData)
-	return getSpellActionText(nodeAction, tData, true);
+	return replaceActionGlyphs(getSpellActionText(nodeAction, tData, true));
 end
 
 function performSpellAction(draginfo, nodeAction, tData)
@@ -2293,20 +2349,24 @@ function performSpellAction(draginfo, nodeAction, tData)
 	SpellManager.onSpellAction(draginfo, nodeAction, tData and tData.sSubRoll or nil);
 end
 
--- PF2's action icons are characters of its own icon font (the ruleset
--- writes them as U+0081/8D/8F/90/9D, or "&#141;" in formatted text); the
--- card fonts don't have them, so they become words.
+-- PF2's action icons are characters of its icon fonts, U+0081/8D/8F/90/9D;
+-- the cards' fonts have them too (Design/gen_action_glyphs.py). FG's tooltips
+-- don't, so there they become words.
 local _tActionGlyphs = {
-	["141"] = "(1 action)", ["143"] = "(2 actions)", ["144"] = "(3 actions)",
-	["157"] = "(reaction)", ["129"] = "(free action)",
+	["\141"] = "(1 action)", ["\143"] = "(2 actions)", ["\144"] = "(3 actions)",
+	["\157"] = "(reaction)", ["\129"] = "(free action)",
 };
 function replaceActionGlyphs(s)
-	s = (s or ""):gsub("&#(%d+);", function(sCode)
-		return _tActionGlyphs[sCode];
-	end);
-	s = s:gsub("\194([\129\141\143\144\157])", function(c)
-		return _tActionGlyphs[tostring(c:byte())];
-	end);
+	return ((s or ""):gsub("\194([\129\141\143\144\157])", _tActionGlyphs));
+end
+
+-- The spelled-out forms ("[two-actions]", "[[AA]]") as the symbols, with the
+-- ruleset's own table: it only converts the records it unlocks.
+function convertActionText(s)
+	if GameSystem and GameSystem.actionTextToSymbols then
+		local _, sConverted = GameSystem.actionTextToSymbols(s);
+		return sConverted or s;
+	end
 	return s;
 end
 
@@ -2319,15 +2379,15 @@ function buildSpellDescription(nodeSpell)
 		return nil;
 	end
 	local tStats = {};
-	local sCasting = StringManager.trim(replaceActionGlyphs(DB.getValue(nodeSpell, "casting", "")));
+	local sCasting = StringManager.trim(DB.getValue(nodeSpell, "casting", ""));
 	if sCasting ~= "" then
-		table.insert(tStats, "Cast " .. sCasting);
+		table.insert(tStats, "<b>Cast</b> " .. sCasting);
 	end
 	for _, t in ipairs({ { "range", "Range" }, { "area", "Area" }, { "targets", "Targets" },
 			{ "savingthrow", "Defense" }, { "duration", "Duration" } }) do
 		local sValue = StringManager.trim(DB.getValue(nodeSpell, t[1], ""));
 		if sValue ~= "" then
-			table.insert(tStats, t[2] .. " " .. sValue);
+			table.insert(tStats, "<b>" .. t[2] .. "</b> " .. sValue);
 		end
 	end
 	local s = "";
@@ -2337,9 +2397,11 @@ function buildSpellDescription(nodeSpell)
 	s = s .. sEffects;
 	local sHeightened = DB.getValue(nodeSpell, "heightened", "");
 	if sHeightened ~= "" then
-		s = s .. "<p>Heightened</p>" .. sHeightened;
+		-- "(3rd) ..." reads "Heightened (3rd) ...", as in the books.
+		local sNamed, nNamed = sHeightened:gsub("<b>%s*%(", "<b>Heightened (");
+		s = s .. ((nNamed > 0) and sNamed or ("<p><b>Heightened</b></p>" .. sHeightened));
 	end
-	return replaceActionGlyphs(s);
+	return convertActionText(s);
 end
 
 local _tSaveNames = { FORT = "Fortitude", REF = "Reflex", WILL = "Will" };
@@ -2390,8 +2452,10 @@ end
 -- Activity records: the action cost the sheet shows as an icon, the stat
 -- lines, the text and the four degrees.
 local _tActivityCosts = {
-	action = "1 action", ["2actions"] = "2 actions", ["3actions"] = "3 actions",
-	reaction = "Reaction", freeaction = "Free action",
+	action = "\194\141", ["2actions"] = "\194\143", ["3actions"] = "\194\144",
+	reaction = "\194\157", freeaction = "\194\129",
+	["1to2actions"] = "\194\141 to \194\143", ["2to3actions"] = "\194\143 to \194\144",
+	["1to3actions"] = "\194\141 to \194\144",
 	exploration = "Exploration", downtime = "Downtime",
 };
 function buildActivityDescription(node)
@@ -2400,13 +2464,18 @@ function buildActivityDescription(node)
 		return nil;
 	end
 	local tStats = {};
-	local sCost = _tActivityCosts[DB.getValue(node, "activity", "")];
-	if sCost then
-		table.insert(tStats, sCost);
+	local sActivity = DB.getValue(node, "activity", ""):lower();
+	local sCost = _tActivityCosts[sActivity] or "";
+	if sActivity == "activation" then
+		-- An item's: "<icon> (manipulate)", as typed.
+		sCost = StringManager.trim(DB.getValue(node, "activation", ""));
+	end
+	if sCost ~= "" then
+		table.insert(tStats, "<b>Activity</b> " .. sCost);
 	end
 	local sTraits = StringManager.trim(DB.getValue(node, "traits", ""));
 	if sTraits ~= "" then
-		table.insert(tStats, "Traits " .. sTraits);
+		table.insert(tStats, "<b>Traits</b> " .. sTraits);
 	end
 	local s = "";
 	if #tStats > 0 then
@@ -2415,7 +2484,7 @@ function buildActivityDescription(node)
 	for _, t in ipairs({ { "trigger", "Trigger" }, { "requirements", "Requirements" } }) do
 		local sValue = StringManager.trim(DB.getValue(node, t[1], ""));
 		if sValue ~= "" then
-			s = s .. "<p>" .. t[2] .. ": " .. sValue .. "</p>";
+			s = s .. "<p><b>" .. t[2] .. "</b> " .. sValue .. "</p>";
 		end
 	end
 	s = s .. sText;
@@ -2423,14 +2492,34 @@ function buildActivityDescription(node)
 			{ "failure", "Failure" }, { "critfailure", "Critical Failure" } }) do
 		local sValue = StringManager.trim(DB.getValue(node, t[1], ""));
 		if sValue ~= "" then
-			s = s .. "<p>" .. t[2] .. ": " .. sValue .. "</p>";
+			s = s .. "<p><b>" .. t[2] .. "</b> " .. sValue .. "</p>";
 		end
 	end
-	return replaceActionGlyphs(s);
+	return convertActionText(s);
 end
 
 function buildPowerDescription(node)
 	return buildSpellDescription(node) or buildActivityDescription(node);
+end
+
+-- A shared activity record lists its cost as stored ("Activity: 2actions"),
+-- where the ruleset's other records show the icon.
+function formatSharedActivity(msg, sText)
+	if (msg.mode or "") ~= "record_share" then
+		return false;
+	end
+	local sLabel = Interface.getString("activity_label_activity") .. ": ";
+	local nStart, nEnd = sText:find("\n" .. sLabel, 1, true);
+	if not nStart then
+		return false;
+	end
+	local sKey = sText:match("^%w+", nEnd + 1) or "";
+	local sCost = _tActivityCosts[sKey:lower()];
+	if not sCost then
+		return false;
+	end
+	ChatCardsManager.addNoticeCard(sText:sub(1, nEnd) .. sCost .. sText:sub(nEnd + 1 + #sKey), "");
+	return true;
 end
 
 -- "Activity used = <icon> Treat Wounds" from an activity's use button, with

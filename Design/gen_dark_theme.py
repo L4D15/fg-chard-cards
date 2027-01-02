@@ -30,18 +30,27 @@ RECOLOR = [
     "graphics/frames/cc_tag_neutral.png",
     "graphics/frames/cc_card_button.png",
     "graphics/icons/cc_portrait_cover.png",
+    "graphics/icons/cc_portrait_unknown.png",
+    "graphics/frames/cc_card_hope.png",
 ]
+
+# Art whose darkened colours would not stand out from the card, or would
+# lose their meaning: its source colours and what each becomes; shades in
+# between are blended by lightness.
+TONES = {
+    "cc_tag_neutral.png": [((158, 147, 115), (122, 114, 94)), ((196, 187, 160), (88, 82, 68))],
+    "cc_portrait_unknown.png": [((180, 157, 93), (201, 169, 92)), ((250, 244, 226), (74, 66, 48))],
+    "cc_card_hope.png": [((231, 199, 75), (104, 78, 14))],
+}
 
 # Font colours, parchment -> dark. Must agree with the colour table of the
 # "dark" theme in scripts/manager_chatcards_theme.lua where they overlap.
 FONT_COLORS = {
     "#3B2A12": "#EBDDBC",  # cc_name
-    "#574F42": "#A39E92",  # cc_headertitle, cc_foldtoggle
-    "#6E5A2A": "#C9A95C",  # cc_subtitle, cc_outcome
+    "#574F42": "#A39E92",  # cc_foldtoggle
+    "#6E5A2A": "#C9A95C",  # cc_headertitle, cc_outcome
     "#1A1A1A": "#E6E1D6",  # body text, story, banners
     "#222222": "#F2EDE2",  # cc_total
-    "#23692A": "#6CC070",  # cc_success
-    "#A32626": "#EE7A7A",  # cc_failure
     "#4E3449": "#C49BB3",  # cc_effectlogic
     "#5F5B52": "#A8A397",  # cc_notice (sits on FG's chat box, not a card)
 }
@@ -54,6 +63,15 @@ def darken(r, g, b):
     l2 = 0.10 + (1.0 - l) * 0.40
     r2, g2, b2 = colorsys.hls_to_rgb(h, l2, s * 0.6)
     return round(r2 * 255), round(g2 * 255), round(b2 * 255)
+
+
+def blend(tones, rgb):
+    light = sum(rgb)
+    for (a, out_a), (b, out_b) in zip(tones, tones[1:]):
+        if light <= sum(b):
+            t = max(0, (light - sum(a)) / (sum(b) - sum(a)))
+            return tuple(round(x + (y - x) * t) for x, y in zip(out_a, out_b))
+    return tones[-1][1]
 
 
 def recolor(src: Path, dst: Path):
@@ -69,7 +87,8 @@ def recolor(src: Path, dst: Path):
             # Drop shadows are black at partial alpha: keep them.
             if max(r, g, b) < 24:
                 continue
-            px[x, y] = (*darken(r, g, b), a)
+            tones = TONES.get(src.name)
+            px[x, y] = (*(blend(tones, (r, g, b)) if tones else darken(r, g, b)), a)
     im.save(dst)
 
 

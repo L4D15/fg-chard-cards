@@ -56,7 +56,8 @@ commits, commit messages prefixed with the branch name).
   output with no bracketed tag to classify by, and are never applied to
   speech). A card class may also define `absorbCard(sClass, tData)`:
   `addCard` offers each payload to the list's LAST card first, which is
-  how Daggerheart's adjacent resource cards merge their amounts. Also rebuilds `/help`: the engine's reply is drawn straight into
+  how Daggerheart's adjacent resource cards merge their amounts, and how
+  one speaker's consecutive messages share a speech card. Also rebuilds `/help`: the engine's reply is drawn straight into
   the hidden native control (never through Comm's receive event), so
   `/help` (plus `/commands`, in case the engine consumes `/help` first)
   answers with a system card built from three sources — an onInit-time wrap
@@ -101,10 +102,13 @@ commits, commit messages prefixed with the branch name).
   text, tooltip and roll; `PowerActionManagerCore` by default) and
   `setPowerDescriptionBuilder` (the folded description from the system's
   own fields), `setPowerNameFormatter` (how a stored power name shows).
-  The roll and power cards' header reads actor name, then what was rolled
-  or used (the title), then who rolled (`sSub`), which
-  `ChatCardsManager.getCardSubtitle` leaves empty when it adds nothing:
-  the GM on a non-PC, a player on their own PC.
+  Adapters keep sending `sMods`, `sLine2` and `sDice` whole: the action
+  card moves a single modifier or the damage formula into the title
+  (`getTitleDetail`) and folds the dice that do not fit (`setDiceResults`).
+  The cards' header reads actor name, then what was rolled or used (the
+  title). Who rolled (`sSub`) is the name's tooltip
+  (`ChatCardsManager.getUserNote`), and only when it adds something: not for
+  the GM on a non-PC or a player on their own PC.
   `ChatCardsManager.setEffectDescriber(fn)`: `fn(sEffect, bNameOnly)`
   returns the effect card's name and the line under it (the effect in the
   system's words), or nil for the core's own split; `bNameOnly` for the
@@ -128,7 +132,8 @@ commits, commit messages prefixed with the branch name).
   [Docs/Daggerheart.md](Docs/Daggerheart.md).
 - **`scripts/chatcard_applied.lua`** (`chatcard_applied`) — damage or
   healing applied to an actor, for adapters that parse the apply message
-  themselves: a rich sentence (target linked, amount bold), note lines
+  themselves: a rich sentence (target linked, amount bold and coloured by
+  `sTone`, `negative` for damage and `positive` for healing), note lines
   under it and up to four chips, then up to three rows of card actions,
   left-aligned under the chips — card actions the adapter registered
   (`ChatCardsManager.registerCardAction`, `{ sLabel | fLabel, sIcon |
@@ -213,7 +218,8 @@ commits, commit messages prefixed with the branch name).
 - **`common/windowclass_chatcards.xml`** — the card windowclasses:
   `chatcard_action` (attack/damage/roll with header bar, portrait, body lines,
   keyword chips, result box), `chatcard_speech`, `chatcard_story`,
-  `chatcard_system` (apply banners and turn notices), `chatcard_effect`,
+  `chatcard_system` (apply banners), `chatcard_turn` (whose turn it is, with the
+  portrait), `chatcard_effect`,
   `chatcard_power` (spell casts / power uses: roll-card header, action rows,
   folded description), `chatcard_link` (a dropped record link),
   `chatcard_round` (centred), `chatcard_announcement` (what FG, the rulesets
@@ -369,8 +375,8 @@ manager and `ChatCardsCore`.
    There is no read/notify API on the chat control (extensions that read
    history resort to the campaign's `chatlog.html` on disk).
 3. **Theming**: cards do not follow the FG theme on their own; the GM picks
-   a matching card theme in Options (see Card themes). The hope/fear cards,
-   die glyphs and portrait badges are shared by every card theme.
+   a matching card theme in Options (see Card themes). The fear card
+   and the die glyphs are shared by every card theme.
 
 Resolved during playtesting: card heights (windows size to their `sizer`
 control), local echo (receive fires for own messages), duplicate attack
@@ -443,3 +449,8 @@ VT323 and IBM Plex Mono for the terminal theme (from Google Fonts, SIL OFL);
 each licence sits next to its fonts in `graphics/fonts/`
 (`LICENSE-NotoSans.txt`, `OFL-*.txt`) and ships in the `.ext`; sizes and colors live in
 each theme's `theme.xml` (and the shared ones in `graphics_chatcards.xml`).
+`Design/gen_action_glyphs.py` added PF2's action symbols (U+0081, 8D, 8F, 90,
+9D) to every one of them, so any card can show them: run it on a font you
+add or update. Their files need names of their own: with one CoreRPG also
+uses (`NotoSans-Regular.ttf`), FG draws CoreRPG's. The modified Plex is named ChatCards Mono, as its reserved
+font name requires.

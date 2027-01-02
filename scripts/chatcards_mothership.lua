@@ -42,7 +42,7 @@ local _tSpanish = {
 	["Rolling death save..."] = "Tirando salvación de muerte...",
 	["Reveal to Owner"] = "Revelar al dueño",
 	["Reveal to All"] = "Revelar a todos",
-	["Revealed to %s"] = "Revelada a %s",
+	["Revealed to owner"] = "Revelada al dueño",
 	["Revealed to everyone"] = "Revelada a todos",
 	["Record Wound"] = "Anotar herida",
 	["Recorded in conditions"] = "Anotada en condiciones",
@@ -106,7 +106,7 @@ local _tSpanish = {
 	["Wounds"] = "Heridas",
 	["Anti-Armor"] = "Antiarmadura",
 	["Bleed"] = "Sangrado",
-	["Crit %s"] = "Herida: %s",
+	["Crit %s"] = "Crít. %s",
 	["Armor reduced %s"] = "Armadura reduce %s",
 	["Armor blocked %s"] = "Armadura bloquea %s",
 	["Armor destroyed"] = "Armadura destruida",
@@ -160,6 +160,11 @@ local _tSpanish = {
 	["already exists"] = "ya existe",
 	["Unknown effect"] = "Efecto desconocido",
 	["It's %s's turn"] = "Le toca a %s",
+	["Rolled by %s"] = "Tirada de %s",
+	["Show all %d dice"] = "Ver los %d dados",
+	["Show fewer dice"] = "Ver menos dados",
+	["Used by %s"] = "Usado por %s",
+	["Sent by %s"] = "Enviado por %s",
 
 	-- The wound type picker.
 	["Wound Type"] = "Tipo de herida",
@@ -223,6 +228,7 @@ function onInit()
 		ActionsManager2.decodeAdvantage = onDecodeAdvantage;
 	end
 	ChatCardsManager.registerMessageFormatter(formatApplyMessage);
+	ChatCardsCore.setLateMessageTest(isApplyMessage);
 
 	ChatCardsManager.setDiceDropHandler(applyDiceDrop);
 	ChatCardsManager.registerCardClass(CARD_STRESS, "chatcard_applied");
@@ -257,13 +263,13 @@ function onInit()
 		fRun = rollDeathSave,
 	});
 	ChatCardsManager.registerCardAction(ACTION_REVEAL_DEATH_OWNER, {
-		sIcon = "button_toggle_visible",
+		sIcon = "cc_action_reveal",
 		sLabel = L("Reveal to Owner"),
 		fAvailable = isRevealDeathOwnerAvailable,
 		fRun = revealDeathSaveOwner,
 	});
 	ChatCardsManager.registerCardAction(ACTION_REVEAL_DEATH_ALL, {
-		sIcon = "button_toggle_visible",
+		sIcon = "cc_action_reveal",
 		sLabel = L("Reveal to All"),
 		fAvailable = isRevealDeathAllAvailable,
 		fRun = revealDeathSaveAll,
@@ -488,11 +494,11 @@ local function readNote(sToken)
 	end
 	local sGain = sToken:match("^%+(%d+) STRESS$") or sToken:match("^%+(%d+) ESTRÉS$");
 	if sGain then
-		return { sText = L("+%s Stress", sGain), sStyle = "negative" };
+		return { sText = L("+%s Stress", sGain), sStyle = "negative", nStress = tonumber(sGain) };
 	end
 	local sLoss = sToken:match("^%-(%d+) STRESS$") or sToken:match("^%-(%d+) ESTRÉS$");
 	if sLoss then
-		return { sText = L("-%s Stress", sLoss), sStyle = "positive" };
+		return { sText = L("-%s Stress", sLoss), sStyle = "positive", nStress = -tonumber(sLoss) };
 	end
 	-- Stress past the cap: the long forms tell the player what to do with
 	-- the excess, which belongs on the card in full.
@@ -505,12 +511,12 @@ local function readNote(sToken)
 	end
 
 	if (sToken == "PANIC CHECK") or (sToken == "TIRADA DE PÁNICO") then
-		return { sText = L("Panic!"), sStyle = "negative" };
+		return { sText = L("Panic!"), sStyle = "negative", bPanicCheck = true };
 	end
-	if sToken == "-1 MAX WOUNDS" then
+	if (sToken == "-1 MAX WOUNDS") or (sToken == "-1 HERIDAS MÁX.") then
 		return { sText = L("-1 Max Wounds"), sStyle = "negative" };
 	end
-	if (sToken == "CONDITION") or (sToken == "CONDICIÓN") then
+	if sToken:match("^CONDITION") or sToken:match("^CONDICIÓN") then
 		return { sText = L("New Condition"), sStyle = "negative" };
 	end
 
@@ -1057,7 +1063,7 @@ function revealDeathSaveOwner(tData)
 	end
 	tResult.bRevealedOwner = true;
 	revealDeathSaveTo(sResultId, tResult, { tResult.sOwner });
-	return L("Revealed to %s", tResult.sOwner), "";
+	return L("Revealed to owner"), "";
 end
 
 function revealDeathSaveAll(tData)
@@ -1246,6 +1252,7 @@ function handleWoundOOB(msgOOB)
 		sTarget = ActorManager.getDisplayName(rActor),
 		sVerb = L("suffers"),
 		sAmount = (nCount > 1) and L("%s wounds", nCount) or L("a wound"),
+		sTone = "negative",
 		sOf = "(" .. (msgOOB.sCrit or "") .. ")",
 		sNotes = table.concat(tLines, "\n"),
 		sTags = "",
@@ -1433,13 +1440,23 @@ local function plural(n, sOne, sMany)
 	return n .. " " .. L((n == 1) and sOne or sMany);
 end
 
-function formatApplyMessage(msg, sText)
-	-- "Damage [16] -> ..." (GM) or "Damage -> ..." (players).
+-- "Damage [16] -> ..." (GM) or "Damage -> ..." (players): the kind and the
+-- amount; nil for any other message.
+local function readApplyKind(sText)
 	local sKindWord, sAmount = sText:match("^(.-)%s*%[([^%]]+)%]%s*%->");
 	if not sKindWord then
 		sKindWord = sText:match("^(.-)%s*%->");
 	end
-	local sKind = sKindWord and _tApplyKinds[StringManager.trim(sKindWord)];
+	return sKindWord and _tApplyKinds[StringManager.trim(sKindWord)], sAmount;
+end
+
+-- What landed reads after the roll that did it (see setLateMessageTest).
+function isApplyMessage(msg)
+	return readApplyKind((type(msg) == "table") and msg.text or "") ~= nil;
+end
+
+function formatApplyMessage(msg, sText)
+	local sKind, sAmount = readApplyKind(sText);
 	if not sKind then
 		return false;
 	end
@@ -1467,7 +1484,12 @@ function formatApplyMessage(msg, sText)
 
 	local tCard = { sTarget = sTarget, sVerb = L(sVerb), sAmount = "", sOf = "" };
 	if not nAmount then
-		-- The players' short copy carries no amount.
+		-- The players' short copy carries no amount: under the card of the
+		-- damage roll itself it adds nothing (see isAppliedByShownRoll).
+		if (sKind == "damage") and (#tTokens == 0) and ChatCardsManager.isAppliedByShownRoll(sTarget, true,
+				{ sLine1 = StringManager.capitalize(L("at %s", sTarget)), sOutcome = L("Damage") }) then
+			return true;
+		end
 		tCard.sVerb = L(sVerb .. " " .. sWhat);
 	elseif (sKind == "damage") and nWounds then
 		-- Wound damage: the amount is wounds, and each one marked leaves a
@@ -1475,6 +1497,7 @@ function formatApplyMessage(msg, sText)
 		-- some; a fatal wound or the last box stops the rest).
 		local nLanded = math.min(nWoundsMarked, nWounds);
 		tCard.sAmount = plural(nLanded, "wound", "wounds");
+		tCard.sTone = (nLanded > 0) and "negative" or "";
 		if nLanded < nWounds then
 			tCard.sOf = L("out of %s", nWounds);
 		end
@@ -1483,11 +1506,13 @@ function formatApplyMessage(msg, sText)
 		-- ignores armour, and its message carries no armour notes).
 		local nLanded = math.max(nAmount - nReduced - nBlocked, 0);
 		tCard.sAmount = (nLanded > 0) and L("%s damage", nLanded) or L("no damage");
+		tCard.sTone = (nLanded > 0) and "negative" or "";
 		if nLanded < nAmount then
 			tCard.sOf = L("out of %s", nAmount);
 		end
 	else
 		tCard.sAmount = L("%s " .. sWhat, nAmount);
+		tCard.sTone = "positive";
 	end
 
 	local tLines = {};
@@ -1628,11 +1653,22 @@ function buildRollCard(rSource, rTarget, rRoll, tMessages)
 	local nUnder = tonumber(sDesc:match("vs (%d+)%]"));
 	local sUnder = (tKind.bUnder and nUnder) and L("Roll under %s", nUnder) or "";
 	if tKind.bLabelLine then
-		tExtra.sLine1 = sLabel;
-		tExtra.sLine2 = sUnder;
+		tExtra.sLine1 = sUnder;
 		if rTarget then
 			local sAt = L("at %s", ChatCardsManager.getActorName(rTarget));
-			tExtra.sLine2 = (tExtra.sLine2 ~= "") and (tExtra.sLine2 .. ", " .. sAt) or StringManager.capitalize(sAt);
+			tExtra.sLine1 = (sUnder ~= "") and (sUnder .. ", " .. sAt) or StringManager.capitalize(sAt);
+		end
+		-- The weapon is the title; damage carries its dice ("Shotgun 4d10"),
+		-- which the card's header draws next to the name.
+		local sFormula = ChatCardsManager.buildDiceFormula(rRoll.aDice, rRoll.nMod or 0);
+		if not tKind.bDraggable then
+			tExtra.sTitle = (sLabel ~= "") and sLabel or tExtra.sTitle;
+		elseif sFormula ~= "" then
+			local sWeapon = sLabel:match("^(.-)%s*%d*d%d+%S*$") or sLabel;
+			tExtra.sLine2 = StringManager.trim(sWeapon .. " " .. sFormula);
+			tExtra.sFormula = sFormula;
+		else
+			tExtra.sLine2 = sLabel;
 		end
 	elseif tKind.bPanic then
 		local sStress = sDesc:match("%((%d+)%)");
@@ -1661,13 +1697,13 @@ function buildRollCard(rSource, rTarget, rRoll, tMessages)
 	return tExtra;
 end
 
--- The stress changes a roll's tags report ("+1 Stress", "-2 Stress").
+-- The stress changes a roll's tags report ("+1 Stress", "-2 Stress"): read
+-- from the tag's own number, as its text may be translated.
 function getStressDeltas(tTags)
 	local tDeltas = {};
 	for _, tTag in ipairs(tTags or {}) do
-		local sDelta = (tTag.sText or ""):match("^([%+%-]%d+) Stress$");
-		if sDelta then
-			table.insert(tDeltas, tonumber(sDelta));
+		if tTag.nStress then
+			table.insert(tDeltas, tTag.nStress);
 		end
 	end
 	return tDeltas;
@@ -1709,7 +1745,7 @@ local PANIC_CARD_FIELD = "sChatCardsPanicCard";
 
 function hasPanicCheckTag(tTags)
 	for _, tTag in ipairs(tTags or {}) do
-		if tTag.sText == L("Panic Check") then
+		if tTag.bPanicCheck then
 			return true;
 		end
 	end
@@ -1810,6 +1846,7 @@ function sendStressCard(rActor, nDelta, nChange, nNow, nMin, nMax, nExcess, bSec
 		sTarget = ActorManager.getDisplayName(rActor),
 		sVerb = sVerb,
 		sAmount = sAmount,
+		sTone = (nDelta > 0) and "negative" or "positive",
 		sNotes = table.concat(tNotes, "\n"),
 		sTags = "",
 	}, bSecret);

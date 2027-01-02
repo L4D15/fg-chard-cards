@@ -7,10 +7,10 @@
 
 -- The description sets its own, tighter leading (the body font is 14px).
 local DESC_LINE_HEIGHT = 16;
--- The description control's left/right anchors (width derivation, see
--- chatcard_effect.lua for why the fallbacks exist).
+local PARAGRAPH_GAP = 5;
+-- The description control's left/right anchors (width derivation; see
+-- ChatCardsManager.getCardTextWidth).
 local INSET = 17;
-local FALLBACK_WIDTH = 300;
 
 -- Action-row geometry: button on the left, the row's description next to
 -- it, the results inline after it behind a middot (bold, tinted by outcome,
@@ -22,6 +22,10 @@ local HEADER_H = 22;
 local FOLD_H = 20;
 local GAP_H = 9;
 local ROW_TEXT_X = BUTTON_SIZE + 8;
+-- A row whose text or results don't fit goes on in lines under the first.
+-- The tooltip has the whole text past the last one.
+local ROW_LINE_STEP = 17;
+local MAX_TEXT_LINES = 4;
 local ICON_GAP = 3;
 local ROW_WIDGET = "actrow";
 
@@ -52,7 +56,7 @@ function setData(t)
 
 	name.setValue(t.sName or "");
 	ChatCardsManager.setActorNameLink(name, t.sActorNode);
-	subtitle.setValue(ChatCardsManager.getCardSubtitle(t));
+	name.setTooltipText(ChatCardsManager.getUserNote(t, "Used by %s"));
 	title.setValue(t.sPower or "");
 	-- The power's name opens its record where the node resolves (the
 	-- caster's client, the GM, loaded library records). The record class
@@ -66,7 +70,7 @@ function setData(t)
 	end
 	if (sPowerNode ~= "") and (sPowerClass ~= "") and DB.findNode(sPowerNode) then
 		-- Restores to the theme colour of cc_headertitle, the title's font.
-		ChatCardsManager.setControlLink(title, sPowerClass, sPowerNode, "headertitle");
+		ChatCardsManager.setControlLink(title, sPowerClass, sPowerNode, "title");
 	end
 	ChatCardsManager.setCardPortrait(porticon, tokenview, portraitframe, t);
 
@@ -85,7 +89,7 @@ end
 -- which a hover tint may have overridden.
 function applyTheme()
 	desctoggle.setColor(ChatCardsTheme.color("headertitle"));
-	renderActionRows();
+	relayoutActionRows();
 	_nRenderedWidth = nil;
 	renderSentence();
 end
@@ -107,6 +111,9 @@ function toggleDescription()
 	end
 	_bExpanded = not _bExpanded;
 	updateDescription();
+	if _bExpanded then
+		ChatCardsManager.revealCard(self);
+	end
 end
 
 function updateDescription()
@@ -125,11 +132,48 @@ function renderDescription()
 		desc.setAnchoredHeight(0);
 		return;
 	end
-	-- 4px top pad: breathing room under the toggle line, rendered into the
+	-- 4px top pad, and as much under the last line: breathing room under the toggle line, rendered into the
 	-- control so the folded state stays exactly 0.
 	local nHeight = ChatCardsManager.setRichText(desc,
-		{ { sText = _sDesc, sFont = ChatCardsTheme.font("cc_body") } }, getSentenceWidth(), DESC_LINE_HEIGHT, 4);
-	desc.setAnchoredHeight(nHeight);
+		getDescriptionSegments(), getSentenceWidth(), DESC_LINE_HEIGHT, 4);
+	desc.setAnchoredHeight(nHeight + 4);
+end
+
+-- The description's paragraphs, with its **bold** parts
+-- (ChatCardsCore.flattenFormattedText) in the bold font.
+function getDescriptionSegments()
+	local tSegments = {};
+	local sFontText = ChatCardsTheme.font("cc_body");
+	local sFontBold = ChatCardsTheme.font("cc_bodybold");
+	for sLine in _sDesc:gmatch("[^\r\n]+") do
+		local bFirst = true;
+		local bSpace = true;
+		local function add(sText, sFont)
+			if sText:match("%S") then
+				table.insert(tSegments, {
+					sText = sText, sFont = sFont,
+					bNewLine = bFirst, nGap = PARAGRAPH_GAP,
+					bJoin = not bSpace and not sText:match("^%s"),
+				});
+				bFirst = false;
+				bSpace = (sText:match("%s$") ~= nil);
+			elseif sText ~= "" then
+				bSpace = true;
+			end
+		end
+		local nFrom = 1;
+		while true do
+			local nStart, nEnd, sBold = sLine:find("%*%*(.-)%*%*", nFrom);
+			if not nStart then
+				break;
+			end
+			add(sLine:sub(nFrom, nStart - 1), sFontText);
+			add(sBold, sFontBold);
+			nFrom = nEnd + 1;
+		end
+		add(sLine:sub(nFrom), sFontText);
+	end
+	return tSegments;
 end
 
 -- One row per rollable piece of the power, through the same handlers the
@@ -241,6 +285,12 @@ function layoutLines()
 		nY = nY + nH;
 	end
 
+	local nWidth = getRowsWidth();
+	local function addRow(tRow)
+		tRow.tItems, tRow.nLines = flowRow(tRow, nWidth);
+		add({ sKind = "row", tRow = tRow }, ROW_H + ((tRow.nLines - 1) * ROW_LINE_STEP));
+	end
+
 	local tTop, tFoot, tGroups, tGroupList = {}, {}, {}, {};
 	for _, tRow in ipairs(_tRows) do
 		if tRow.sGroup then
@@ -271,7 +321,7 @@ function layoutLines()
 	end);
 
 	for _, tRow in ipairs(tTop) do
-		add({ sKind = "row", tRow = tRow }, ROW_H);
+		addRow(tRow);
 	end
 
 	local tShown, tOther = {}, {};
@@ -298,7 +348,7 @@ function layoutLines()
 	local function addGroup(tGroup)
 		add({ sKind = "header", tGroup = tGroup }, HEADER_H);
 		for _, tRow in ipairs(tGroup.tRows) do
-			add({ sKind = "row", tRow = tRow }, ROW_H);
+			addRow(tRow);
 		end
 	end
 	for _, tGroup in ipairs(tShown) do
@@ -317,7 +367,7 @@ function layoutLines()
 		add({ sKind = "gap" }, GAP_H);
 	end
 	for _, tRow in ipairs(tFoot) do
-		add({ sKind = "row", tRow = tRow }, ROW_H);
+		addRow(tRow);
 	end
 	return nY;
 end
@@ -336,6 +386,88 @@ local _tResultIcons = {
 	positive = { sIcon = "cc_icon_success", nW = 16, nH = 13 },
 	negative = { sIcon = "cc_icon_failure", nW = 13, nH = 13 },
 };
+
+-- Flow a row's contents into lines nWidth wide: the bold label, the action's
+-- own text and the results, each behind a middot, bold in their outcome's
+-- colour with its mark after them (a textless entry, "Applied", is just the
+-- mark). Returns the placed items ({ nX, nLine, nW, sText | sIcon, ... })
+-- and the number of lines.
+function flowRow(tRow, nWidth)
+	local SEPARATOR = "\194\183";
+	local nSepGap = 4;
+	local tItems = {};
+	local nX, nLine = ROW_TEXT_X, 0;
+	local function place(tItem)
+		tItem.nX = nX;
+		tItem.nLine = nLine;
+		table.insert(tItems, tItem);
+		nX = nX + tItem.nW;
+	end
+	local function newLine()
+		nX = ROW_TEXT_X;
+		nLine = nLine + 1;
+	end
+	local function measure(sText, bBold, nMax)
+		return ChatCardsManager.measureText(actionbar, sText, bBold and "cc_bodybold" or "cc_body", nMax);
+	end
+
+	local nLabel, sLabel = measure(tRow.sLabel or "", true, nWidth - nX);
+	place({ sText = sLabel, nW = nLabel, bBold = true, bLabel = true });
+	nX = nX + 4;
+
+	local sRun, nRun = "", 0;
+	local tWords = {};
+	for sWord in (tRow.sDetail or ""):gmatch("%S+") do
+		table.insert(tWords, sWord);
+	end
+	for i, sWord in ipairs(tWords) do
+		local sTry = (sRun == "") and sWord or (sRun .. " " .. sWord);
+		local nTry = measure(sTry);
+		if ((nX + nTry) > nWidth) and (nLine + 1 >= MAX_TEXT_LINES) then
+			-- Out of lines: the rest is an ellipsis.
+			nRun, sRun = measure(sRun .. " " .. table.concat(tWords, " ", i, math.min(#tWords, i + 25)), false, nWidth - nX);
+			break;
+		elseif ((nX + nTry) > nWidth) and ((sRun ~= "") or (nX > ROW_TEXT_X)) then
+			if sRun ~= "" then
+				place({ sText = sRun, nW = nRun });
+			end
+			newLine();
+			sTry = sWord;
+			nTry = measure(sWord);
+		end
+		sRun, nRun = sTry, nTry;
+	end
+	if sRun ~= "" then
+		place({ sText = sRun, nW = nRun });
+	end
+
+	local nSep = measure(SEPARATOR);
+	for _, tEntry in ipairs((_tResults[tRow.sKey] or {}).tEntries or {}) do
+		local tIcon = _tResultIcons[tEntry.sStyle or ""];
+		local nIcon = tIcon and tIcon.nW or 0;
+		local nText, sText = measure(tEntry.sText or "", true, nWidth - ROW_TEXT_X - nIcon - ICON_GAP);
+		if (sText ~= "") and tIcon then
+			nText = nText + ICON_GAP;
+		end
+		-- An entry stays whole: the next line when it doesn't fit here.
+		if (nX + (2 * nSepGap) + nSep + nText + nIcon) > nWidth then
+			newLine();
+		else
+			nX = nX + nSepGap;
+			place({ sText = SEPARATOR, nW = nSep });
+			nX = nX + nSepGap;
+		end
+		if sText ~= "" then
+			local nGlyphs = nText - (tIcon and ICON_GAP or 0);
+			place({ sText = sText, nW = nGlyphs, bBold = true, sStyle = tEntry.sStyle });
+			nX = nX + nText - nGlyphs;
+		end
+		if tIcon then
+			place({ sIcon = tIcon.sIcon, nW = tIcon.nW, nH = tIcon.nH });
+		end
+	end
+	return tItems, nLine + 1;
+end
 
 -- A header's colour: its style's (green / red), or the muted header text
 -- for neutral groups and for sections that did not happen (shown only when
@@ -382,108 +514,38 @@ function renderActionRows()
 		return ROW_WIDGET .. nWidgets;
 	end
 
-	local function drawRow(tRow, yMid, bHover)
+	local function drawRow(tRow, nY, bHover)
 		actionbar.addBitmapWidget({
 			name = nextName(),
 			icon = tRow.sIcon,
 			position = "topleft",
-			x = BUTTON_SIZE / 2, y = yMid,
+			x = BUTTON_SIZE / 2, y = nY + (ROW_H / 2),
 			w = BUTTON_SIZE, h = BUTTON_SIZE,
 		});
-
-		-- Results are built (and measured) first: they keep priority over
-		-- the description's room, but sit inline after it, behind a middot.
-		-- Entries are themselves middot-separated, each bold in its outcome
-		-- colour, with the outcome's mark after the number; a textless entry
-		-- (a performed-only action, "Applied") is just the mark.
-		local tPieces = {};
-		local nResultsW = 0;
-		local function addPiece(w, nW)
-			table.insert(tPieces, { w = w, nW = nW });
-			nResultsW = nResultsW + nW;
-		end
-		local tEntries = (_tResults[tRow.sKey] or {}).tEntries or {};
-		for i, tEntry in ipairs(tEntries) do
-			if i > 1 then
-				local wSep = actionbar.addTextWidget({
-					name = nextName(), font = sFontText,
-					text = " \194\183 ", position = "topleft", x = 0, y = yMid,
+		for _, tItem in ipairs(tRow.tItems) do
+			local nX = tItem.nX + math.floor(tItem.nW / 2);
+			local yMid = nY + (ROW_H / 2) + (tItem.nLine * ROW_LINE_STEP);
+			if tItem.sIcon then
+				actionbar.addBitmapWidget({
+					name = nextName(), icon = tItem.sIcon,
+					position = "topleft", x = nX, y = yMid,
+					w = tItem.nW, h = tItem.nH,
 				});
-				addPiece(wSep, wSep and (wSep.getSize() or 0) or 0);
-			end
-			local sText = tEntry.sText or "";
-			if sText ~= "" then
-				local wEntry = actionbar.addTextWidget({
-					name = nextName(), font = sFontBold,
-					text = sText, position = "topleft", x = 0, y = yMid,
+			else
+				local wText = actionbar.addTextWidget({
+					name = nextName(), font = tItem.bBold and sFontBold or sFontText,
+					text = tItem.sText, position = "topleft", x = nX, y = yMid,
 				});
-				if wEntry and _tResultColors[tEntry.sStyle or ""] then
-					wEntry.setColor(_tResultColors[tEntry.sStyle]);
+				if wText and _tResultColors[tItem.sStyle or ""] then
+					wText.setColor(_tResultColors[tItem.sStyle]);
 				end
-				addPiece(wEntry, wEntry and (wEntry.getSize() or 0) or 0);
-			end
-			local tIcon = _tResultIcons[tEntry.sStyle or ""];
-			if tIcon then
-				if sText ~= "" then
-					addPiece(nil, ICON_GAP);
+				if tItem.bLabel then
+					tRow.wLabel = wText;
+					if wText and bHover then
+						wText.setColor(ChatCardsTheme.color("link_hover"));
+					end
 				end
-				local wIcon = actionbar.addBitmapWidget({
-					name = nextName(), icon = tIcon.sIcon,
-					position = "topleft", x = 0, y = yMid,
-					w = tIcon.nW, h = tIcon.nH,
-				});
-				addPiece(wIcon, tIcon.nW);
 			end
-		end
-		-- The middot between the description and the results, measured with
-		-- them so the text truncation accounts for the whole result block.
-		local wLeadSep = nil;
-		local nLeadSepW = 0;
-		if #tPieces > 0 then
-			wLeadSep = actionbar.addTextWidget({
-				name = nextName(), font = sFontText,
-				text = " \194\183 ", position = "topleft", x = 0, y = yMid,
-			});
-			nLeadSepW = wLeadSep and (wLeadSep.getSize() or 0) or 0;
-		end
-
-		-- Bold label, then the action's own text, truncated to the room the
-		-- result block leaves; the results flow right after it.
-		local nTextRoom = nWidth - ROW_TEXT_X - nLeadSepW - nResultsW;
-		local nX = ROW_TEXT_X;
-		local wLabel = actionbar.addTextWidget({
-			name = nextName(), font = sFontBold,
-			text = tRow.sLabel, position = "topleft", x = 0, y = yMid,
-		});
-		tRow.wLabel = wLabel;
-		if wLabel and bHover then
-			wLabel.setColor(ChatCardsTheme.color("link_hover"));
-		end
-		if wLabel then
-			local nLabelW = fitTextWidget(wLabel, tRow.sLabel, nTextRoom);
-			wLabel.setPosition("topleft", nX + math.floor(nLabelW / 2), yMid);
-			nX = nX + nLabelW + 4;
-		end
-		if (tRow.sDetail ~= "") and ((ROW_TEXT_X + nTextRoom - nX) > 12) then
-			local wDetail = actionbar.addTextWidget({
-				name = nextName(), font = sFontText,
-				text = tRow.sDetail, position = "topleft", x = 0, y = yMid,
-			});
-			if wDetail then
-				local nDetailW = fitTextWidget(wDetail, tRow.sDetail, ROW_TEXT_X + nTextRoom - nX);
-				wDetail.setPosition("topleft", nX + math.floor(nDetailW / 2), yMid);
-				nX = nX + nDetailW;
-			end
-		end
-		if wLeadSep then
-			wLeadSep.setPosition("topleft", nX + math.floor(nLeadSepW / 2), yMid);
-			nX = nX + nLeadSepW;
-		end
-		for _, tPiece in ipairs(tPieces) do
-			if tPiece.w then
-				tPiece.w.setPosition("topleft", nX + math.floor(tPiece.nW / 2), yMid);
-			end
-			nX = nX + tPiece.nW;
 		end
 	end
 
@@ -499,7 +561,7 @@ function renderActionRows()
 		});
 		if wLabel then
 			wLabel.setColor(sColor);
-			local nW = fitTextWidget(wLabel, tGroup.tDef.sLabel or "", nWidth);
+			local nW = ChatCardsManager.fitTextWidget(wLabel, tGroup.tDef.sLabel or "", nWidth);
 			wLabel.setPosition("topleft", nX + math.floor(nW / 2), yMid);
 			nX = nX + nW;
 		end
@@ -510,7 +572,7 @@ function renderActionRows()
 				text = sNames, position = "topleft", x = 0, y = yMid,
 			});
 			if wNames then
-				local nW = fitTextWidget(wNames, sNames, nWidth - nX);
+				local nW = ChatCardsManager.fitTextWidget(wNames, sNames, nWidth - nX);
 				wNames.setPosition("topleft", nX + math.floor(nW / 2), yMid);
 				nX = nX + nW;
 			end
@@ -572,7 +634,7 @@ function renderActionRows()
 	for nLine, tLine in ipairs(_tLines) do
 		local yMid = tLine.nY + (tLine.nH / 2);
 		if tLine.sKind == "row" then
-			drawRow(tLine.tRow, yMid, nLine == _nHoverLine);
+			drawRow(tLine.tRow, tLine.nY, nLine == _nHoverLine);
 		elseif tLine.sKind == "header" then
 			drawHeader(tLine.tGroup, yMid + 2);
 		elseif tLine.sKind == "fold" then
@@ -581,24 +643,6 @@ function renderActionRows()
 			drawGap(yMid);
 		end
 	end
-end
-
--- Shrink a text widget's text to nMax pixels with a trailing ellipsis;
--- returns the width actually used. Bytes of a partial UTF-8 sequence are
--- dropped together so a cut never splits a character.
-function fitTextWidget(wgt, sText, nMax)
-	local nW = wgt.getSize() or 0;
-	while (nW > nMax) and (#sText > 1) do
-		repeat
-			sText = sText:sub(1, -2);
-		until (#sText == 0) or (sText:byte(-1) < 0x80) or (sText:byte(-1) >= 0xC0);
-		if sText:byte(-1) and (sText:byte(-1) >= 0xC0) then
-			sText = sText:sub(1, -2);
-		end
-		wgt.setText(sText .. "...");
-		nW = wgt.getSize() or 0;
-	end
-	return nW;
 end
 
 function getRowsWidth()
@@ -750,10 +794,8 @@ function applyActionResult(sKey, sVolley, sMode, sText, sStyle, sCategory, sWho)
 			table.insert(_tOutcome.tEntries, { sWho = sWho or "", sCategory = sCategory });
 		end
 		_nHoverLine = nil;
-		relayoutActionRows();
-		return;
 	end
-	renderActionRows();
+	relayoutActionRows();
 end
 
 -- Layout-event entry point (the desc control is a cc_rich_sentence, whose
@@ -773,18 +815,9 @@ function renderSentence()
 	renderDescription();
 	-- The rows were first laid out before the card knew its width: fit
 	-- their texts to the real one.
-	renderActionRows();
+	relayoutActionRows();
 end
 
 function getSentenceWidth()
-	local nWidth = desc.getSize();
-	if (nWidth or 0) > 0 then
-		return nWidth;
-	end
-	-- Windowclass script: the window's own methods are globals here.
-	local nCardWidth = getSize();
-	if (nCardWidth or 0) > (2 * INSET) then
-		return nCardWidth - (2 * INSET);
-	end
-	return FALLBACK_WIDTH;
+	return ChatCardsManager.getCardTextWidth(self, desc, INSET);
 end
