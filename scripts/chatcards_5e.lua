@@ -116,6 +116,7 @@ function onInit()
 	-- Effects in plain words on the effect cards and the power card rows.
 	ChatCardsManager.setEffectDescriber(describeEffect);
 	ChatCardsCore.setPowerActionHandler({ getText = getRowText });
+	ChatCardsCore.setRollCardBuilder(buildRollCard);
 end
 
 --
@@ -245,7 +246,7 @@ function formatApplied(sText, sTarget, nValue)
 	elseif nLanded == 0 then
 		tCard.sAmount = "no " .. sUnit;
 	else
-		tCard.sAmount = nLanded .. " " .. sUnit;
+		tCard.sAmount = nLanded .. " " .. ((nLanded == 1) and sUnit:gsub("points$", "point") or sUnit);
 		tCard.sTone = (sUnit == "damage") and "negative" or "positive";
 		if nLanded < nRolled then
 			tCard.sOf = "out of " .. nRolled;
@@ -313,6 +314,11 @@ function describeEffectTag(sTag, sRest)
 		end
 		return sText;
 	end
+	-- "@ADVATK": for whoever attacks the one who has it.
+	local sAgainst = sTag:match("^@(%u+ATK)$");
+	if sAgainst then
+		return _tFlagTags[sAgainst] and (_tFlagTags[sAgainst] .. " against the target") or nil;
+	end
 	if _tFlagTags[sTag] then
 		return qualified(_tFlagTags[sTag], sRest);
 	end
@@ -340,6 +346,19 @@ function describeEffectTag(sTag, sRest)
 		return "vulnerable to " .. sTypes .. " damage";
 	elseif sTag == "REGEN" then
 		return "regains " .. sRest .. " hit points each round";
+	elseif sTag == "NOTE" then
+		return sRest:sub(1, 1):lower() .. sRest:sub(2);
+	elseif sTag == "ADDSPEED" then
+		local nSpeed = tonumber(sRest);
+		return nSpeed and string.format("%+d ft. speed", nSpeed) or nil;
+	elseif sTag == "LIGHT" then
+		local sRadius = sRest:match("^(%d+)");
+		return sRadius and ("sheds light (" .. sRadius .. " ft.)") or nil;
+	elseif (sTag == "SAVEOE") or (sTag == "SAVEOS") then
+		-- "[SDC] wisdom", "15 constitution": a save each turn.
+		local sAbility = sRest:match("(%a+)%s*$");
+		return sAbility and (sAbility:lower() .. " save at the "
+			.. ((sTag == "SAVEOE") and "end" or "start") .. " of each turn") or nil;
 	elseif sTag == "DMGO" then
 		return "takes " .. sTypes .. " damage each round";
 	end
@@ -351,17 +370,27 @@ end
 local function parseEffect(sEffect)
 	local t = { tConditions = {}, tWords = {}, bUnknown = false };
 	local nClause = 0;
+	-- The conditions after a "FAIL:" clause: what failing the repeated
+	-- save brings.
+	local tOnFail = nil;
 	for sClause in (sEffect .. ";"):gmatch("([^;]*);") do
 		sClause = StringManager.trim(sClause);
 		if sClause ~= "" then
 			nClause = nClause + 1;
 			local sKey = sClause:lower();
-			if _tConditionMeanings[sKey] then
+			if sKey == "(c)" then
+				-- Concentration, the caster's business: no rule of its own.
+				t.bConcentration = true;
+			elseif sClause:match("^FAIL:") then
+				tOnFail = {};
+			elseif tOnFail and _tConditionMeanings[sKey] then
+				table.insert(tOnFail, sKey);
+			elseif _tConditionMeanings[sKey] then
 				table.insert(t.tConditions, StringManager.capitalize(sKey));
 			else
 				local sTag, sRest = sClause:match("^(%u+)%s*:%s*(.-)%s*$");
 				if not sTag then
-					sTag, sRest = sClause:match("^(%u+)$"), "";
+					sTag, sRest = sClause:match("^(@?%u+)$"), "";
 				end
 				local sWords = sTag and describeEffectTag(sTag, sRest or "");
 				if sWords then
@@ -373,6 +402,9 @@ local function parseEffect(sEffect)
 				end
 			end
 		end
+	end
+	if tOnFail and (#tOnFail > 0) then
+		table.insert(t.tWords, "on a failure: " .. table.concat(tOnFail, ", "));
 	end
 	return t;
 end
@@ -438,12 +470,30 @@ function summarizeEffect(sEffect)
 	if t.sName then
 		sText = (sText ~= "") and (t.sName .. ": " .. sText) or t.sName;
 	end
-	return (sText ~= "") and sText or sEffect;
+	return (sText ~= "") and (sText:sub(1, 1):upper() .. sText:sub(2)) or sEffect;
 end
 
 -- Power card row texts: the sheet's, minus its shorthand. Effects in
 -- words with their duration ("+3 AC (8 hours)"); heals and damage without
 -- the bracket tags ("1d10+1 temporary HP on self").
+-- The area the save is for, from the power's cast action: ", 15 ft. cone".
+local _tAreas = {
+	cone = "cone", cube = "cube", cylinder = "cylinder", emanation = "emanation",
+	line = "line", sphere = "sphere",
+};
+function getAreaText(nodeAction)
+	for _, node in ipairs(DB.getChildList(DB.getParent(nodeAction))) do
+		if DB.getValue(node, "type", "") == "cast" then
+			local sArea = _tAreas[DB.getValue(node, "targeting", ""):lower()];
+			local nSize = DB.getValue(node, "targetingval", 0);
+			if sArea and (nSize > 0) then
+				return string.format(", %d ft. %s", nSize, sArea);
+			end
+		end
+	end
+	return "";
+end
+
 local _tDurationUnits = { minute = "minute", hour = "hour", day = "day" };
 
 function getRowText(nodeAction, tData)
@@ -464,6 +514,18 @@ function getRowText(nodeAction, tData)
 			sText = sText .. " on self";
 		end
 		return sText;
+	elseif sType == "cast" then
+		-- Older data: the attack and the save inside the cast. In current
+		-- data they are actions of their own, and the cast has none.
+		local sField = ((tData and tData.sSubRoll) == "save") and "savetype" or "atktype";
+		return (DB.getValue(nodeAction, sField, "") ~= "") and sDefault or "";
+	elseif (sType == "attack") or (sType == "powersave") then
+		local bSave = (sType == "powersave");
+		local sText, nHalf = sDefault:gsub("%s*%(H%)", "");
+		if nHalf > 0 then
+			sText = sText .. (bSave and " for half" or ", half on a miss");
+		end
+		return sText .. (bSave and getAreaText(nodeAction) or "");
 	elseif (sType == "heal") or (sType == "damage") then
 		local bSelf = sDefault:find("[SELF]", 1, true) ~= nil;
 		local bTemp = sDefault:find("[TEMP]", 1, true) ~= nil;
@@ -501,9 +563,17 @@ end
 
 function getDamageTags(t)
 	local tTags = {};
-	local sDmgType = ((t.rRoll or {}).sDesc or ""):match("%[TYPE: (%a+)");
-	if sDmgType then
-		table.insert(tTags, { sText = StringManager.capitalize(sDmgType) });
+	local sDesc = (t.rRoll or {}).sDesc or "";
+	if sDesc:find("[CRITICAL]", 1, true) then
+		table.insert(tTags, { sText = "Critical", sStyle = "negative" });
+	end
+	-- Each type once: "[TYPE: slashing,magic (1d8+3=9)] [TYPE: fire (...)]".
+	local tSeen = {};
+	for sDmgType in sDesc:gmatch("%[TYPE: (%a+)") do
+		if not tSeen[sDmgType] then
+			tSeen[sDmgType] = true;
+			table.insert(tTags, { sText = StringManager.capitalize(sDmgType) });
+		end
 	end
 	for _, sProp in ipairs(getWeaponProperties(t.rSource, t.sLabel)) do
 		table.insert(tTags, { sText = sProp });
@@ -780,6 +850,39 @@ function onSaveResolve(rSource, ...)
 	end
 	ChatCardsManager.sendActionResult(rRoll, "add",
 		tostring(rRoll.nTotal or ActionsManager.total(rRoll)), sStyle);
+end
+
+-- The rolls without a hook of their own that have more to tell than their
+-- total: concentration (its DC) and death saves (the running count, already
+-- on the sheet when the card is built).
+local _tDeathResults = {
+	success = "Success", failure = "Failure",
+	critsuccess = "Critical Success", critfailure = "Critical Failure",
+};
+function buildRollCard(rSource, _, rRoll)
+	if rRoll.sType == "concentration" then
+		return {
+			sTitle = "Concentration",
+			sLine1 = formatTargetDC(rRoll),
+			sMods = buildRollModBreakdown(rSource, rRoll, "Constitution",
+				{ { sTag = "SAVE", tFilter = { "constitution" } } }),
+			sOutcome = outcomeVsDC(rRoll),
+		};
+	elseif (rRoll.sType == "death") or (rRoll.sType == "death_auto") or (rRoll.sSaveType == "death") then
+		local sLine1 = "";
+		if rSource and ActorManager.isPC(rSource) then
+			local nodeActor = ActorManager.getCreatureNode(rSource);
+			sLine1 = string.format("Successes %d, failures %d",
+				DB.getValue(nodeActor, "hp.deathsavesuccess", 0), DB.getValue(nodeActor, "hp.deathsavefail", 0));
+		end
+		return {
+			sTitle = "Death Save",
+			sLine1 = sLine1,
+			bNoModLine = true,
+			sOutcome = _tDeathResults[rRoll.sResult or ""] or "",
+		};
+	end
+	return nil;
 end
 
 -- Ability and skill checks. A skill roll takes both the CHECK effects for its

@@ -278,6 +278,9 @@ function onResolveAction(rSource, rTarget, rRoll)
 	-- it went nowhere.
 	local bEffect = (rRoll.sType == "effect");
 	local bUntargetedRow = bEffect and not rTarget and (ChatCardsManager.getRollMark(rRoll) ~= nil);
+	-- Read before resolving: 5E turns a death save into a "save" on the way,
+	-- a type whose own hook it never went through.
+	local sRollType = rRoll.sType or "";
 	local tMessages = resolveRecording(rSource, rTarget, rRoll, bUntargetedRow);
 
 	-- A power card's Effect row reports from the resolution, which covers
@@ -290,7 +293,7 @@ function onResolveAction(rSource, rTarget, rRoll)
 		ChatCardsManager.sendActionResult(rRoll, "set", "", "positive");
 	end
 
-	if _tDedicatedTypes[rRoll.sType or ""] then
+	if _tDedicatedTypes[sRollType] then
 		return;
 	end
 	if #(rRoll.aDice or {}) == 0 then

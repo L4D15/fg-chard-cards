@@ -1790,6 +1790,10 @@ function parseEffectNotice(sText)
 			sLogic = sDescLogic;
 		else
 			sName, sLogic = sDescName, sDescLogic;
+			-- Named by its rules ("+3 AC"): not the same line twice.
+			if (sLogic or ""):gsub("%.$", ""):lower() == sName:lower() then
+				sLogic = "";
+			end
 		end
 	end
 	return {
@@ -1907,7 +1911,8 @@ end
 -- opening straight with a rules tag ("AC: 3", "LIGHT: 20 light").
 function hasEffectName(sEffect)
 	local sName, _, sSep = splitEffectName(sEffect or "");
-	return (sName ~= "") and (sSep ~= ":");
+	-- "@ADVATK" is a tag too.
+	return (sName ~= "") and (sSep ~= ":") and (sName:sub(1, 1) ~= "@");
 end
 
 -- The received copy of a message carries its icon in msg.assets, as
@@ -1973,6 +1978,11 @@ function cleanRollText(s)
 		s = sTag .. ": " .. sRest;
 	end
 	s = s:gsub("%s*%[[^%]]*%]", "");
+	-- Nothing but the tag ("[INIT]"): no colon left hanging.
+	s = s:gsub(":%s*$", "");
+	if s == "Init" then
+		s = "Initiative";
+	end
 	return s;
 end
 
