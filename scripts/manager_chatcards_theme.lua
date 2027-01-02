@@ -102,6 +102,10 @@ local _tClassSkins = {
 	chatcard_effect = { sFrame = "cc_effect_card" },
 	chatcard_resource_system = { sFrame = "cc_system_card" },
 	chatcard_applied = { sFrame = "cc_system_card" },
+	chatcard_announcement = {
+		sFrame = "cc_system_card",
+		tFonts = { title = "cc_bodybold", text = "cc_notice", site = "cc_subtitle" },
+	},
 	chatcard_notice = { tFonts = { text = "cc_notice" } },
 	chatcard_link = { tFonts = { name = "cc_body" } },
 	chatcard_story = { sFrame = "cc_card", tFonts = { text = "cc_story" } },

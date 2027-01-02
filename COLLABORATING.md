@@ -216,7 +216,8 @@ commits, commit messages prefixed with the branch name).
   `chatcard_system` (apply banners and turn notices), `chatcard_effect`,
   `chatcard_power` (spell casts / power uses: roll-card header, action rows,
   folded description), `chatcard_link` (a dropped record link),
-  `chatcard_round` (centred) and `chatcard_notice` (frameless). A windowclass's
+  `chatcard_round` (centred), `chatcard_announcement` (what FG, the rulesets
+  and the extensions say on load) and `chatcard_notice` (frameless). A windowclass's
   frame and text alignment are static, so variants of one layout are separate
   classes rather than one class with overrides.
 - **`scripts/chatcard_effect.lua`** — the effect card's sentence, with the
@@ -357,9 +358,11 @@ manager and `ChatCardsCore`.
    delivers them to).
 2. **Engine-drawn chat output** (written straight into the native control,
    bypassing Comm's receive event) is invisible with that control hidden.
-   `/help` is rebuilt from the registration wrap, and connect/disconnect
-   and load announcements are reproduced from their APIs — but slash
-   usage errors and unknown-command replies still answer into the void.
+   `/help` is rebuilt from the registration wrap, connect/disconnect is
+   reproduced from its API, and the load announcements are read back from
+   the host's `chatlog.html` (`onNativeChatGrown`; players get name and
+   version instead) — but slash usage errors and unknown-command replies
+   still answer into the void.
    There is no read/notify API on the chat control (extensions that read
    history resort to the campaign's `chatlog.html` on disk).
 3. **Theming**: cards do not follow the FG theme on their own; the GM picks

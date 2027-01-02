@@ -449,7 +449,118 @@
 		</sheetdata>
 	</windowclass>
 
-	<!-- Engine/system notices (SystemMessage errors, extension announcements,
+	<!-- A load announcement (FG, a ruleset, an extension): its name in bold,
+	     its text under it and, when it links somewhere, the site; a click
+	     on any of them then opens it. -->
+	<windowclass name="chatcard_announcement">
+		<frame>cc_system_card</frame>
+		<script>
+			-- A stand-in until the engine's own text is read
+			-- (ChatCardsManager.onNativeChatGrown).
+			bLoadLine = false;
+			local _sURL = "";
+			local function setLine(c, sText)
+				c.setValue(sText);
+				if sText == "" then
+					c.setAnchor("top", "rows", "bottom", "relative", 0);
+					c.setAnchoredHeight(0);
+					c.setVisible(false);
+				end
+			end
+			function setData(t)
+				bLoadLine = (t.bLoadLine == true);
+				_sURL = t.sURL or "";
+				setLine(title, t.sTitle or "");
+				setLine(text, t.sText or "");
+				setLine(site, t.sSite or "");
+				if _sURL ~= "" then
+					for _, c in ipairs({ title, text, site }) do
+						c.setHoverCursor("hand");
+					end
+				end
+			end
+			function hasURL()
+				return _sURL ~= "";
+			end
+			function openURL()
+				if _sURL ~= "" then
+					Interface.openWindow("url", _sURL);
+					return true;
+				end
+			end
+		</script>
+		<sheetdata>
+			<genericcontrol name="rows">
+				<anchored height="0">
+					<top offset="7" />
+					<left offset="17" />
+					<right offset="-17" />
+				</anchored>
+			</genericcontrol>
+			<stringcontrol name="title">
+				<anchored to="rows">
+					<top anchor="bottom" relation="relative" />
+					<left />
+					<right />
+				</anchored>
+				<font>cc_bodybold</font>
+				<multilinespacing>18</multilinespacing>
+				<readonly />
+				<script>
+					function onClickDown()
+						return window.hasURL();
+					end
+					function onClickRelease()
+						return window.openURL();
+					end
+				</script>
+			</stringcontrol>
+			<stringcontrol name="text">
+				<anchored to="rows">
+					<top anchor="bottom" relation="relative" offset="1" />
+					<left />
+					<right />
+				</anchored>
+				<font>cc_notice</font>
+				<multilinespacing>17</multilinespacing>
+				<readonly />
+				<script>
+					function onClickDown()
+						return window.hasURL();
+					end
+					function onClickRelease()
+						return window.openURL();
+					end
+				</script>
+			</stringcontrol>
+			<stringcontrol name="site">
+				<anchored to="rows">
+					<top anchor="bottom" relation="relative" offset="1" />
+					<left />
+					<right />
+				</anchored>
+				<font>cc_subtitle</font>
+				<multilinespacing>17</multilinespacing>
+				<readonly />
+				<script>
+					function onClickDown()
+						return window.hasURL();
+					end
+					function onClickRelease()
+						return window.openURL();
+					end
+				</script>
+			</stringcontrol>
+			<genericcontrol name="sizer">
+				<anchored to="rows" height="7" width="1">
+					<top anchor="bottom" relation="relative" />
+					<left />
+				</anchored>
+			</genericcontrol>
+		</sheetdata>
+	</windowclass>
+
+	<!-- Engine/system notices (SystemMessage errors,
 	     turn and effect chatter): no background frame — the text sits directly
 	     on the chat box — with the message's own icon, when it carries one,
 	     leading the first line. The icon slot collapses when empty so

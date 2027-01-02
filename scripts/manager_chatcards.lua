@@ -159,9 +159,9 @@ function onInit()
 	-- reproduced from the user events, which fire on every client.
 	User.addEventHandler("onLogin", onUserLogin);
 	-- Same story for the load-time announcements (ruleset version lines and
-	-- extension <announcement> tags): engine-drawn, so equivalent notices
-	-- are rebuilt here from the session/extension APIs. Queued via
-	-- _tPending until the chat window exists, like any early message.
+	-- extension <announcement> tags): engine-drawn, read back from the chat
+	-- log. Queued via _tPending until the chat window exists, like any early
+	-- message.
 	announceLoadedContent();
 	-- /clear is handled inside the engine, which clears the (hidden) chat
 	-- control it owns and knows nothing about the card list beside it. A
@@ -347,16 +347,48 @@ function addStoryCard(sText)
 	return addCard("chatcard_story", { sText = sText });
 end
 
--- The load-time lines the engine draws into the native chat: the ruleset
--- and each loaded extension, as frameless notices. The engine's exact
--- announcement texts are not readable from Lua, so the notices carry the
--- same information instead (name and version). The info-table field names
--- are read defensively — they are engine API surface, not ruleset code.
+-- The load-time lines the engine draws into the native chat: FG's version,
+-- the rulesets' and the extensions' <announcement> texts. Scripts get neither
+-- the texts nor an event for them, and the engine writes them after every
+-- load hook has run. But it logs them to the campaign's chatlog.html, and the
+-- native chat control re-lays out right after. So: stand-in notices (name and
+-- version) at load, swapped for the real texts once they are in the log.
+-- Where the log can't be read the stand-ins stay.
+
+-- Length of the chat log when the campaign loaded: this load's lines are
+-- after it, those of earlier sessions before. nil once there is nothing
+-- (left) to wait for.
+local _nLogStart = nil;
+local LOAD_BLOCK_START = ">Fantasy Grounds - v";
+
+function readChatLog()
+	if not (File and File.openTextFile and File.getCampaignFolder) then
+		return nil;
+	end
+	local bOK, sLog = pcall(function()
+		return File.openTextFile(File.getCampaignFolder() .. "chatlog.html");
+	end);
+	return bOK and sLog or nil;
+end
+
 function announceLoadedContent()
+	-- Only the host keeps a campaign folder. A new campaign has no log yet.
+	if Session.IsHost then
+		_nLogStart = #(readChatLog() or "");
+	end
+	addLoadStandIns();
+end
+
+-- The info-table field names are read defensively — they are engine API
+-- surface, not ruleset code.
+function addLoadStandIns()
+	local function add(sTitle, sText)
+		addCard("chatcard_announcement", { sTitle = sTitle, sText = sText, bLoadLine = true });
+	end
 	local sRuleset = (Session and Session.RulesetName)
 		or (User and User.getRulesetName and User.getRulesetName()) or "";
 	if sRuleset ~= "" then
-		addNoticeCard(string.format("Ruleset loaded: %s", sRuleset));
+		add(sRuleset, "Ruleset loaded");
 	end
 
 	if not (Extension and Extension.getExtensions) then
@@ -373,8 +405,141 @@ function announceLoadedContent()
 		if sVersion ~= "" then
 			sLabel = string.format("%s (v%s)", sLabel, sVersion);
 		end
-		addNoticeCard(string.format("Extension loaded: %s", sLabel));
+		add(sLabel, "Extension loaded");
 	end
+end
+
+-- The hidden native chat control changed its layout (desktop_chatcards.xml).
+-- It does so a few times while loading, and for every line after that.
+function onNativeChatGrown()
+	if not _nLogStart or not _cList then
+		return;
+	end
+	local sLog = readChatLog();
+	if not sLog or (#sLog < _nLogStart) then
+		_nLogStart = nil;
+		return;
+	end
+	local tLines = parseLoadAnnouncements(sLog, _nLogStart + 1);
+	if #tLines == 0 then
+		return;
+	end
+	_nLogStart = nil;
+	for _, w in ipairs(_cList.getWindows()) do
+		if w.bLoadLine then
+			w.close();
+		end
+	end
+	for _, tCard in ipairs(buildAnnouncementCards(tLines)) do
+		addCard("chatcard_announcement", tCard);
+	end
+end
+
+-- The announcements as cards. They are free text, so the name is a guess:
+-- the first line, or its first sentence when the line is a long one. Long
+-- text with neither (a licence notice) goes without a name.
+local MAX_TITLE = 60;
+function buildAnnouncementCards(tLines)
+	local tCards = {};
+	for _, tLine in ipairs(tLines) do
+		local sText, sURL = tLine.sText, tLine.sURL or "";
+		local sSite = sURL:gsub("^%a+://", ""):gsub("^www%.", ""):gsub("[/?#].*$", "");
+		if sSite ~= "" then
+			-- "(LINK)" up front, or after just a name, links the whole text:
+			-- the site goes on a line of its own. Inside a sentence the site
+			-- takes its place.
+			local sRest, nLead = sText:gsub("^%(LINK%)%s*", "");
+			if (nLead == 0) and (#sText <= MAX_TITLE) and not sText:find("\n", 1, true) then
+				sRest, nLead = sText:gsub("%s*%(LINK%)$", "");
+			end
+			sText = sRest;
+			if (nLead == 0) and sText:find("(LINK)", 1, true) then
+				sText = sText:gsub("%(LINK%)", function() return sSite; end);
+				sSite = "";
+			end
+		end
+		local sRuled = sText:match("^%-%-%-+%s*(.*)$");
+		if sRuled and (#tCards > 0) then
+			-- Text under a ruled line goes on from the announcement before.
+			local tLast = tCards[#tCards];
+			tLast.sText = StringManager.trim(tLast.sText .. "\n" .. sRuled);
+			if tLast.sURL == "" then
+				tLast.sURL, tLast.sSite = sURL, sSite;
+			end
+		elseif (sText ~= "") or (sURL ~= "") then
+			local sTitle, sBody = sText:match("^([^\n]*)\n?(.*)$");
+			if #sTitle > MAX_TITLE then
+				local sFirst, sMore = sTitle:match("^(.-%.)%s+(%u.*)$");
+				if sFirst and (#sFirst <= MAX_TITLE) then
+					sTitle = sFirst;
+					sBody = sMore .. ((sBody ~= "") and ("\n" .. sBody) or "");
+				elseif #sTitle > MAX_TITLE * 2 then
+					sTitle, sBody = "", sText;
+				end
+			end
+			table.insert(tCards, {
+				sTitle = (StringManager.trim(sTitle):gsub("[:.]$", "")),
+				sText = StringManager.trim(sBody), sURL = sURL, sSite = sSite,
+			});
+		end
+	end
+	return tCards;
+end
+
+-- The announcements logged from nStart on, as { sText, sURL }. One is a line
+--   <font color="#880000">ChatCards v1.0.2 loaded</font><br />
+-- and one that is a link reads "(LINK)" in its text, with the address in a
+-- line of its own after it: <a href="https://...">(LINK)</a><br />
+function parseLoadAnnouncements(sLog, nStart)
+	local tLines = {};
+	local nBlock = sLog:find(LOAD_BLOCK_START, nStart, true);
+	if not nBlock then
+		return tLines;
+	end
+	-- The search starts inside the line's <font ...> tag: put it back.
+	local sBlock = "<font" .. sLog:sub(nBlock);
+	for sLine in sBlock:gmatch("[^\r\n]+") do
+		local sText = sLine:match("^<font[^>]*>(.*)</font><br />$");
+		local sURL = sLine:match('^<a href="([^"]*)">.*</a><br />$');
+		if sText then
+			table.insert(tLines, { sText = decodeLogText(sText), sURL = "" });
+		elseif sURL and (#tLines > 0) then
+			tLines[#tLines].sURL = decodeLogText(sURL);
+		else
+			break;
+		end
+	end
+	return tLines;
+end
+
+-- FG's strings are UTF-8, and its Lua has no utf8 library.
+function encodeUTF8(nCode)
+	if nCode < 0x80 then
+		return string.char(nCode);
+	end
+	local nLead, sTail = 0xC0, "";
+	local nLimit = 0x20;
+	while true do
+		sTail = string.char(0x80 + nCode % 0x40) .. sTail;
+		nCode = math.floor(nCode / 0x40);
+		if nCode < nLimit then
+			break;
+		end
+		nLead = nLead + nLimit;
+		nLimit = nLimit / 2;
+	end
+	return string.char(nLead + nCode) .. sTail;
+end
+
+-- Log text back to plain text: HTML entities, and the line breaks, which
+-- announcements carry as characters or spelled out ("\r", "\n").
+function decodeLogText(sText)
+	local s = sText:gsub("&#(%d+);", function(sCode)
+		return encodeUTF8(tonumber(sCode));
+	end);
+	s = s:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", '"'):gsub("&amp;", "&");
+	s = s:gsub("\\r\\n", "\n"):gsub("\\[rn]", "\n"):gsub("\r\n?", "\n");
+	return StringManager.trim(s);
 end
 
 -- Player connect/disconnect, from the engine's user login event (wired in
