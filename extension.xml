@@ -4,7 +4,7 @@
 		<name>ChatCards</name>
 		<version>1.1.0</version>
 		<author>Jose Ladislao</author>
-		<description>Card-style chat message display (CoreRPG-based rulesets; 5E, Daggerheart, Mothership and Pathfinder 2E adapters included)</description>
+		<description>Card-style chat message display (CoreRPG-based rulesets; 5E, Daggerheart, Mothership, Pathfinder 2E and Call of Cthulhu 7E adapters included)</description>
 		<!-- No <ruleset> block: the launcher matches ruleset tags against the
 		     campaign's own ruleset name only — "CoreRPG" would never match a
 		     5E campaign — so universal extensions omit the gate instead (the
@@ -23,6 +23,7 @@
 		<includefile source="graphics/themes/parchment/theme.xml" />
 		<includefile source="graphics/themes/dark/theme.xml" />
 		<includefile source="graphics/themes/terminal/theme.xml" />
+		<includefile source="graphics/themes/mythos/theme.xml" />
 		<includefile source="common/strings_chatcards.xml" />
 		<includefile source="common/template_chatcards.xml" />
 		<includefile source="common/windowclass_chatcards.xml" />
@@ -36,5 +37,6 @@
 		<script name="ChatCardsDH" file="scripts/chatcards_dh.lua" />
 		<script name="ChatCardsMothership" file="scripts/chatcards_mothership.lua" />
 		<script name="ChatCardsPF2" file="scripts/chatcards_pf2.lua" />
+		<script name="ChatCardsCoC" file="scripts/chatcards_coc.lua" />
 	</base>
 </root>

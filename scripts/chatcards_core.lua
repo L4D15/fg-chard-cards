@@ -25,6 +25,17 @@ function registerDedicatedRollTypes(tTypes)
 	end
 end
 
+-- Rolls without dice get no card, but a system can resolve one into a fixed
+-- result worth showing (Call of Cthulhu's extreme damage is the weapon's
+-- maximum): the types whose diceless rolls are carded too.
+local _tDicelessTypes = {};
+
+function registerDicelessRollTypes(tTypes)
+	for _, sType in ipairs(tTypes or {}) do
+		_tDicelessTypes[sType] = true;
+	end
+end
+
 -- Die glyph accents beyond the engine's advantage/disadvantage prefixes,
 -- keyed by a one-letter type prefix in a card's encoded dice string and
 -- holding the glyph tint in AARRGGBB (Daggerheart marks its hope/fear dice
@@ -200,7 +211,8 @@ end
 -- result handler sent — systems that print the outcome only into the
 -- message text (Mothership's "[CHECK vs 37] Strength [FAILURE]\n[+1
 -- STRESS]") have nowhere else to read it from. fn(rSource, rTarget, rRoll,
--- tMessages) returns sendRollCard's tExtra, or nil for the default card.
+-- tMessages) returns sendRollCard's tExtra, nil for the default card, or
+-- false for no card.
 local _fRollCardBuilder = nil;
 
 function setRollCardBuilder(fn)
@@ -246,6 +258,28 @@ local function holdLateMessage(sFunction, msg, ...)
 	return true;
 end
 
+-- The same for a player's roll, where the host does the applying: the OOB
+-- request the ruleset sends while resolving would reach it before the roll's
+-- card, and its report would come back first. Requests of these types wait
+-- for the card too.
+local _tLateOOBTypes = {};
+function registerLateOOBTypes(tTypes)
+	for _, sType in ipairs(tTypes or {}) do
+		_tLateOOBTypes[sType] = true;
+	end
+end
+
+local _fResolveOOB = nil;
+function onResolveOOB(msg, ...)
+	local tFrame = _tResolveFrames[#_tResolveFrames];
+	if tFrame and (type(msg) == "table") and _tLateOOBTypes[msg.type or ""] then
+		tFrame.tLate = tFrame.tLate or {};
+		table.insert(tFrame.tLate, { sFunction = "deliverOOBMessage", nArgs = select("#", ...), msg = msg, ... });
+		return true;
+	end
+	return _fResolveOOB(msg, ...);
+end
+
 local function releaseLateMessages(tFrame)
 	for _, t in ipairs(tFrame.tLate or {}) do
 		Comm[t.sFunction](t.msg, unpack(t, 1, t.nArgs));
@@ -286,12 +320,15 @@ local function resolveRecording(rSource, rTarget, rRoll, bSwallow)
 		Comm.deliverChatMessage = onResolveDeliver;
 		_fResolveAdd = Comm.addChatMessage;
 		Comm.addChatMessage = onResolveAdd;
+		_fResolveOOB = Comm.deliverOOBMessage;
+		Comm.deliverOOBMessage = onResolveOOB;
 	end
 	local bOK, vError = pcall(_fResolveAction, rSource, rTarget, rRoll);
 	table.remove(_tResolveFrames);
 	if #_tResolveFrames == 0 then
 		Comm.deliverChatMessage = _fResolveDeliver;
 		Comm.addChatMessage = _fResolveAdd;
+		Comm.deliverOOBMessage = _fResolveOOB;
 	end
 	-- The ruleset's own errors surface as they would without the wrap,
 	-- once the Comm functions are restored.
@@ -333,7 +370,7 @@ function sendResolvedCard(rSource, rTarget, rRoll, sRollType, tMessages)
 	if _tDedicatedTypes[sRollType] then
 		return;
 	end
-	if #(rRoll.aDice or {}) == 0 then
+	if (#(rRoll.aDice or {}) == 0) and not _tDicelessTypes[sRollType] then
 		return;
 	end
 	-- A result dragged off a card and dropped on a token resolves again
@@ -345,6 +382,11 @@ function sendResolvedCard(rSource, rTarget, rRoll, sRollType, tMessages)
 	if _fRollCardBuilder then
 		local bOK, vResult = pcall(_fRollCardBuilder, rSource, rTarget, rRoll, tMessages);
 		if bOK then
+			-- false: this resolution has no card of its own (one roll
+			-- against several targets resolves once per target).
+			if vResult == false then
+				return;
+			end
 			tExtra = vResult;
 		else
 			Debug.console("ChatCardsCore roll card builder: ", vResult);

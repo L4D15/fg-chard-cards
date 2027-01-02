@@ -229,6 +229,7 @@ function onInit()
 	end
 	ChatCardsManager.registerMessageFormatter(formatApplyMessage);
 	ChatCardsCore.setLateMessageTest(isApplyMessage);
+	ChatCardsCore.registerLateOOBTypes({ (ActionDamage and ActionDamage.OOB_MSGTYPE_APPLYDMG) or "applydmg" });
 
 	ChatCardsManager.setDiceDropHandler(applyDiceDrop);
 	ChatCardsManager.registerCardClass(CARD_STRESS, "chatcard_applied");

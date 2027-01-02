@@ -173,6 +173,15 @@ commits, commit messages prefixed with the branch name).
   `ChatCardsManager.setTextTranslator(fn(sText) -> sText or nil)`; the
   cards read them through `ChatCardsManager.text(s)`. Details:
   [Docs/Mothership.md](Docs/Mothership.md).
+- **`scripts/chatcards_coc.lua`** (`ChatCardsCoC`) — the Call of Cthulhu 7E
+  adapter: a roll card builder that reads the ruleset's result messages.
+  Seams it added: a builder may return `false` (no card for this
+  resolution) or set `tExtra.nTotal` (the ruleset changed the dice) and
+  `tExtra.sRollDice` (`"-"`: drag a fixed number), and
+  `ChatCardsCore.registerDicelessRollTypes` cards rolls without dice, and
+  `ChatCardsCore.registerLateOOBTypes` holds the ruleset's own OOB requests
+  (apply this damage) until the roll's card is out.
+  Details: [Docs/CallOfCthulhu7E.md](Docs/CallOfCthulhu7E.md).
 - **`scripts/chatcards_pf2.lua`** (`ChatCardsPF2`) — the Pathfinder 2E
   adapter: a roll card builder over the generic cards (degrees of success
   read from the resolved roll and its messages), damage/heal cards from
@@ -427,6 +436,9 @@ This is the cards' own art only; FG's theme is untouched.
   `theme.xml`. Its palette and the "= font" entries of its colour table in
   `manager_chatcards_theme.lua` must agree; rerun it after changing parchment
   geometry or adding a themed name.
+- **The `mythos` theme** (aged paper, green ink; for Call of Cthulhu) is
+  parchment's art tinted by `Design/gen_mythos_theme.py`; its font colours
+  and the "= font" entries of its colour table must agree.
 
 ## Restyling
 
