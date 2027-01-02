@@ -508,7 +508,7 @@ function buildAnnouncementCards(tLines)
 end
 
 -- The announcements logged from nStart on, as { sText, sURL }. One is a line
---   <font color="#880000">ChatCards v1.0.2 loaded</font><br />
+--   <font color="#880000">ChatCards v1.1.0 loaded</font><br />
 -- and one that is a link reads "(LINK)" in its text, with the address in a
 -- line of its own after it: <a href="https://...">(LINK)</a><br />
 function parseLoadAnnouncements(sLog, nStart)

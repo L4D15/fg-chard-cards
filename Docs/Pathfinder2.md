@@ -24,7 +24,7 @@ the rules say it happens automatically.
 | Skill and Perception checks | Roll card | Title "Athletics Check". "DC: 18" and the degree of success when the roll had a DC (the GM's action DC or the party sheet's). Pills: Nat 20/1, proficiency rank, Assurance, Assist, degree changes from SKILLRESULT effects |
 | Initiative | Roll card | Title "Initiative", the skill it was rolled with on the modifier line, proficiency pill |
 | Ability checks (party sheet) | Roll card | Title "Strength Check", DC and degree |
-| Saving throw | Roll card | Title "Reflex Save", "DC: 22 vs Mage" for a save against a caster, degree. Pills: Nat 20/1, Basic, proficiency, the effect's traits. The host has the last word (Evasion, Improved Evasion, SAVERESULT effects, what the degree means for a basic save): it rewrites the card's outcome and adds Evasion / Half Damage / No Damage / Double Damage pills |
+| Saving throw | Roll card | Title "Reflex Save", "DC: 22 vs Mage" for a save against a caster (an NPC's DC only on the GM's copy: players read "vs Mage"), degree. Pills: Nat 20/1, Basic, proficiency, the effect's traits. The host has the last word (Evasion, Improved Evasion, SAVERESULT effects, what the degree means for a basic save): it rewrites the card's outcome and adds Evasion / Half Damage / No Damage / Double Damage pills |
 | Skill actions vs DC (Demoralize, Trip, Recall Knowledge…) | Roll card | Title from the action, "Target: Goblin" (or "Intimidation vs. Will"), modifier line, proficiency, MAP and trait pills. The degree arrives from the host, which works out the DC from the target's defense; the host's update also writes "Target: Goblin (Will DC 13)", the DC on the GM's copy only for NPC targets |
 | Flat checks (persistent damage, NPC automation) | Roll card | "DC: 15", "Persistent damage: 1d6 fire", degree, Ends pill when the effect ends |
 | Recovery check (dying PC) | Roll card | "DC: 12", degree. Pills: Dying 2 → 1, Stable, Wounded 0 → 1, Dead! |
@@ -186,6 +186,7 @@ card ids in a short list that `addCard` drains.
   the Heal/Damage rows). NPC spells: Goblin Pyro's Breathe Fire (Save row
   against Arabus) and Grease (title capitalised, description with list
   items and "Cast (2 actions)").
-- Not yet verified in play: what a connected player client actually shows
-  and card/update ordering over the network (needs a second client),
-  secret (dice-tower) skill actions.
+- Verified with a player connected (two FG instances, SHRR on and off): what
+  each side reads on Strikes, saves and damage, and the player's own presses
+  on a spell card's Save and Damage rows and on Roll Damage.
+- Not yet verified in play: secret (dice-tower) skill actions.
