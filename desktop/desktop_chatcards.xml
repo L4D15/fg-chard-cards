@@ -40,13 +40,20 @@
 			<chat_language_combo name="language" />
 			<chat_language_icon name="languageicon" />
 
-			<!-- Engine chat display: still receives every message, but hidden -->
+			<!-- Engine chat display: still receives every message, but hidden.
+			     By size and not with <invisible />, which would also silence its
+			     layout event: that is the only sign the engine gives of having
+			     written the load announcements (see onNativeChatGrown). -->
 			<chatwindow name="chat">
 				<anchored to="contentanchor" width="1" height="1">
 					<top offset="0" />
 					<left offset="0" />
 				</anchored>
-				<invisible />
+				<script>
+					function onLayoutSizeChanged()
+						ChatCardsManager.onNativeChatGrown();
+					end
+				</script>
 			</chatwindow>
 
 			<!-- Card display -->
