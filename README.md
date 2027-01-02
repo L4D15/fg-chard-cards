@@ -21,7 +21,7 @@ the damage did:
 </table>
 
 <details>
-<summary><b>More: spells, healing and effects, turns, conversation, tables</b></summary>
+<summary><b>More of D&amp;D 5E: spells, healing and effects, turns, conversation, tables</b></summary>
 
 **A spell, start to finish** — the spell's card with its save and damage to roll, who saved and who didn't, and what each target took.
 
@@ -70,6 +70,71 @@ the damage did:
   <tr>
     <td valign="top"><img src="Docs/images/5e/table-before.png" width="380" alt="Table roll, loose dice and a link in Fantasy Grounds' own chat"></td>
     <td valign="top"><img src="Docs/images/5e/table-after.png" width="380" alt="Table roll, loose dice and a link as ChatCards cards"></td>
+  </tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Pathfinder 2E: strikes, spells, conditions, skill actions, dying</b></summary>
+
+**Strikes** — the degree of success in colour, the AC it was rolled against, and a button for the damage that follows.
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/pf2/attack-before.png" width="380" alt="Strikes in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/pf2/attack-after.png" width="380" alt="Strikes as ChatCards cards"></td>
+  </tr>
+</table>
+
+**A spell on two targets** — each save with its degree, one damage roll, and what each target took after doubling.
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/pf2/spells-before.png" width="380" alt="A spell on two targets in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/pf2/spells-after.png" width="380" alt="A spell on two targets as ChatCards cards"></td>
+  </tr>
+</table>
+
+**Conditions and healing** — what Frightened 2 does, in plain words.
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/pf2/support-before.png" width="380" alt="Conditions and healing in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/pf2/support-after.png" width="380" alt="Conditions and healing as ChatCards cards"></td>
+  </tr>
+</table>
+
+**Turns and skill actions** — each check by its name; Trip with its target, DC and degree.
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/pf2/turns-before.png" width="380" alt="Turns and skill actions in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/pf2/turns-after.png" width="380" alt="Turns and skill actions as ChatCards cards"></td>
+  </tr>
+</table>
+
+**Dying** — the recovery check offered on the dying character's turn, and how Dying and Wounded change.
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/pf2/dying-before.png" width="380" alt="Dying and the recovery check in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/pf2/dying-after.png" width="380" alt="Dying and the recovery check as ChatCards cards"></td>
+  </tr>
+</table>
+
+**Conversation** — speech, an emote, a whisper and out-of-character talk, told apart at a glance.
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/pf2/talk-before.png" width="380" alt="Conversation in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/pf2/talk-after.png" width="380" alt="Conversation as ChatCards cards"></td>
   </tr>
 </table>
 

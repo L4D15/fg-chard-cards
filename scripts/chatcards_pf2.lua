@@ -24,6 +24,9 @@ local _fApplySave = nil;
 local _fNotifyApplyVsDC = nil;
 local _fApplyVsDC = nil;
 local _fChatMessage = nil;
+local _fActionRoll = nil;
+local _fHandleResolution = nil;
+local _tCastsCarded = nil;
 local _fApplyModifiers = nil;
 
 -- The last attack defense ActorManager2.getDefenseValue worked out, keyed by
@@ -147,6 +150,10 @@ function onInit()
 	ActionsManager.registerResultHandler("heal", onHealRoll);
 	_fApplyModifiers = ActionsManager.applyModifiers;
 	ActionsManager.applyModifiers = onApplyModifiers;
+	_fActionRoll = ActionsManager.actionRoll;
+	ActionsManager.actionRoll = onActionRoll;
+	_fHandleResolution = ActionsManager.handleResolution;
+	ActionsManager.handleResolution = onHandleResolution;
 
 	-- Vocabulary. Roll messages are superseded by their cards anyway; the
 	-- tags cover copies that arrive on their own (a combat maneuver's "[CM]").
@@ -1225,6 +1232,22 @@ function onApplyModifiers(rSource, rTarget, rRoll, ...)
 	return _fApplyModifiers(rSource, rTarget, rRoll, ...);
 end
 
+-- One roll, several targets: its handler runs once per target and only
+-- knows that one. The names travel with the roll, for its single card.
+-- Combatants hidden in the tracker are left out: players read the card.
+function onHandleResolution(rRoll, rSource, aTargets, ...)
+	if rRoll and aTargets and (#aTargets > 1) then
+		local tNames = {};
+		for _, rTarget in ipairs(aTargets) do
+			if not CombatManager.isCTHidden(ActorManager.getCTNode(rTarget)) then
+				table.insert(tNames, ChatCardsManager.getActorName(rTarget));
+			end
+		end
+		rRoll.sCCTargets = table.concat(tNames, ", ");
+	end
+	return _fHandleResolution(rRoll, rSource, aTargets, ...);
+end
+
 function onDamageRoll(rSource, rTarget, rRoll)
 	if (rRoll.sType == "damage") and not rRoll.sChatCardsRedrop
 			and (not rTarget or ((rTarget.nOrder or 1) == 1)) then
@@ -1332,7 +1355,12 @@ function sendDamageCard(rSource, rTarget, rRoll, bHeal)
 		sRollMod = tostring(rRoll.nMod or 0),
 		sRollClauses = rRoll.sClauseData or "",
 	};
-	if rTarget then
+	local sTargets = rRoll.sCCTargets or "";
+	if sTargets:find(", ", 1, true) then
+		tCard.sLine1 = "Targets: " .. sTargets;
+	elseif sTargets ~= "" then
+		tCard.sLine1 = "Target: " .. sTargets;
+	elseif rTarget and not rRoll.sCCTargets then
 		tCard.sLine1 = "Target: " .. ChatCardsManager.getActorName(rTarget);
 	end
 	ChatCardsManager.sendCardOOB(tCard, ChatCardsManager.isRollSecret(rRoll));
@@ -2609,20 +2637,35 @@ local function getSpellNode(nodeAction)
 end
 
 -- The cast announcement ("[CAST] Electric Arc [at Goblin]", once per
--- target) becomes one power card per cast. A cast made from a card's own
--- rows is already on that card.
+-- target) becomes one power card per cast. A cast has no dice, so all its
+-- targets resolve inside one actionRoll: what was carded during it is not
+-- carded again. A cast made from a card's own rows is already on that card.
+function onActionRoll(...)
+	local tOuter = _tCastsCarded;
+	_tCastsCarded = {};
+	local bOK, vError = pcall(_fActionRoll, ...);
+	_tCastsCarded = tOuter;
+	if not bOK then
+		error(vError, 0);
+	end
+end
+
 function onSpellCastRoll(rSource, rTarget, rRoll)
 	if ChatCardsManager.getRollMark(rRoll) then
 		return;
 	end
-	if rTarget and ((rTarget.nOrder or 1) ~= 1) then
+	local sAction = rRoll.sActionNodeName or "";
+	if _tCastsCarded and _tCastsCarded[sAction] then
 		return;
 	end
-	local nodeAction = DB.findNode(rRoll.sActionNodeName or "");
+	local nodeAction = DB.findNode(sAction);
 	local nodeSpell = getSpellNode(nodeAction);
 	-- NPC casts stay GM-only, like the ruleset's own cast message.
 	local bSecret = rRoll.bSecret or not (rSource and ActorManager.isPC(rSource));
 	if nodeSpell and ChatCardsCore.sendPowerCard(rSource, nodeSpell, bSecret) then
+		if _tCastsCarded then
+			_tCastsCarded[sAction] = true;
+		end
 		return;
 	end
 	ActionSpell.onSpellCast(rSource, rTarget, rRoll);
