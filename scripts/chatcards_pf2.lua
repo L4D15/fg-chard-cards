@@ -24,6 +24,7 @@ local _fApplySave = nil;
 local _fNotifyApplyVsDC = nil;
 local _fApplyVsDC = nil;
 local _fChatMessage = nil;
+local _fApplyModifiers = nil;
 
 -- The last attack defense ActorManager2.getDefenseValue worked out, keyed by
 -- the roll it was for: the ruleset keeps the AC in a local of onAttack.
@@ -144,6 +145,8 @@ function onInit()
 		fRun = rollStrikeDamage,
 	});
 	ActionsManager.registerResultHandler("heal", onHealRoll);
+	_fApplyModifiers = ActionsManager.applyModifiers;
+	ActionsManager.applyModifiers = onApplyModifiers;
 
 	-- Vocabulary. Roll messages are superseded by their cards anyway; the
 	-- tags cover copies that arrive on their own (a combat maneuver's "[CM]").
@@ -1195,6 +1198,17 @@ function rollStrikeDamage(tData, sPath)
 	_tDamageFromCard = { sCardId = tData.sCardId or "", sSpec = ACTION_STRIKE_DAMAGE .. ":" .. sPath };
 	ActionDamage.performRoll(nil, rActor, rDamage);
 	_tDamageFromCard = nil;
+end
+
+-- A result dragged off a card was modified when it was rolled: modDamage and
+-- modHeal would add the source's effects (Rage's +3) a second time on the
+-- drop, and the modifier stack on top. The result handlers rebuild the
+-- damage clauses from the desc's [TYPE: ...] tags, so nothing else is lost.
+function onApplyModifiers(rSource, rTarget, rRoll, ...)
+	if rRoll and rRoll.sChatCardsRedrop then
+		return false;
+	end
+	return _fApplyModifiers(rSource, rTarget, rRoll, ...);
 end
 
 function onDamageRoll(rSource, rTarget, rRoll)

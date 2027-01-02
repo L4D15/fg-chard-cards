@@ -238,6 +238,9 @@ commits, commit messages prefixed with the branch name).
   results, so nothing rerolls). The rebuilt roll is stamped
   `sChatCardsRedrop`, which survives the drag and the drop's re-resolution,
   so the damage/heal hooks apply it without carding it a second time. The
+  PF2 adapter also skips `ActionsManager.applyModifiers` for it: the roll
+  was modified when it was made, and the drop would add the source's effects
+  again (5E and Daggerheart: not checked). The
   result area shows a hand cursor while the card is draggable. Attack and
   generic roll cards carry no roll data and don't drag, except untyped dice
   (tray rolls, roll type `dice`): `sendRollCard` marks them `sDragNumber`
