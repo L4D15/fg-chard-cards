@@ -1300,6 +1300,54 @@ function getSpeakerUser(msg)
 	return "Gamemaster";
 end
 
+-- A whisper's sender as CoreRPG labels it: "Rashta" when received, or
+-- "Rashta -> GM" with the recipient (" -> GM", no name, on the sender's own
+-- copy). Returns the speaker and the recipient ("" when it is not told).
+function parseWhisperSender(sSender)
+	local sFrom, sTo = sSender:match("^(.-)%s*%->%s*(.+)$");
+	if not sFrom then
+		sFrom, sTo = sSender, "";
+	elseif sFrom == "" then
+		if Session.IsHost then
+			sFrom = ChatIdentityManager.getGMIdentity();
+		else
+			local sIdentity = User.getCurrentIdentity();
+			sFrom = (sIdentity and User.getIdentityLabel(sIdentity)) or "";
+		end
+	end
+	if (sFrom or "") == "" then
+		sFrom = "?";
+	end
+	return sFrom, sTo;
+end
+
+-- A character's emote arrives as one sentence with no sender ("Durin
+-- Stonefist raises his axe"). Returns the name it starts with and the rest,
+-- or nil when it is nobody known here. The longest name wins ("Goblin 12"
+-- over "Goblin 1").
+function splitEmote(sText)
+	local sFound = "";
+	local function try(sName)
+		sName = sName or "";
+		if (#sName > #sFound) and (sText:sub(1, #sName + 1) == (sName .. " ")) then
+			sFound = sName;
+		end
+	end
+	for _, nodeCT in pairs(CombatManager.getCombatantNodes()) do
+		try(ActorManager.getDisplayName(ActorManager.resolveActor(nodeCT)));
+	end
+	for _, nodeChar in ipairs(DB.getChildList("charsheet")) do
+		try(DB.getValue(nodeChar, "name", ""));
+	end
+	for _, sIdentity in ipairs(User.getAllActiveIdentities() or {}) do
+		try(User.getIdentityLabel(sIdentity));
+	end
+	if sFound == "" then
+		return nil;
+	end
+	return sFound, StringManager.trim(sText:sub(#sFound + 1));
+end
+
 -- ===== Generic messages =====
 
 -- Speech-like modes get a speech card; everything else without dice gets a
@@ -1607,6 +1655,23 @@ function onReceiveMessage(msg)
 		return;
 	end
 
+	local sSender, sWhisperTo = msg.sender or "", "";
+	if (msg.mode or "") == "whisper" then
+		sSender, sWhisperTo = parseWhisperSender(sSender);
+		msg.sender = sSender;
+	end
+	-- A player's OOC is signed "user (character)", the user often blank: the
+	-- card names the character, like the rest of what they say.
+	if (msg.mode or "") == "ooc" then
+		msg.sender = sSender:match("%(([^()]+)%)%s*$") or sSender;
+	end
+	if ((msg.mode or "") == "emote") and (sSender == "") then
+		local sName, sRest = splitEmote(sText);
+		if sName then
+			msg.sender = sName;
+			sText = sRest;
+		end
+	end
 	if _tSpeechModes[msg.mode or ""] and (msg.sender or "") ~= "" then
 		local tPortrait = getMessagePortrait(msg);
 		local bGM = tPortrait.bGM or (msg.sender == ChatIdentityManager.getGMIdentity());
@@ -1619,6 +1684,7 @@ function onReceiveMessage(msg)
 			sSub = getSpeakerUser(msg),
 			sText = sText,
 			sMode = msg.mode,
+			sTo = sWhisperTo,
 			sActorNode = rSpeaker and ActorManager.getCreatureNodeName(rSpeaker) or "",
 			sIconAsset = tPortrait.sIconAsset,
 			sTokenAsset = tPortrait.sTokenAsset,

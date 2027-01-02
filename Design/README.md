@@ -145,6 +145,9 @@ than one with overrides. The cards windowlist declares `chatcard_system` as
 its default class.
 
 ### 2026-07-29 — Speech bubble art (cc_speak_area)
+*Superseded by "Speech beside the avatar" (2027-01-02): the tail is on the left
+now.*
+
 Spoken text uses `cc_speak_area.png`: a white bubble whose tail occupies the
 top 6 rows at x=6..14. Two consequences for the 9-slice — the **left** slice
 must be at least 15 so the tail sits wholly inside it (otherwise the stretched
@@ -602,6 +605,20 @@ instead of carrying a suffix.
   names on the header; the rest fold into "+ N other results" ("+ N results
   (none apply)" when nothing matched), expanded per client. The category
   rides the row's result entry, so it is exactly as secret as the result.
+
+### 2027-01-02 — Speech beside the avatar
+The bubble under the avatar made a one-line message 85px tall. The name and the
+bubble now sit beside the avatar, so a short line takes little more than the
+avatar's height. `cc_speak_area.png` has its tail on the left (columns 0..5,
+rows 6..14), so the 9-slice is `10,16,8,8` and the control's frame offset
+`13,4,8,5`. The bubble's right and bottom edges sit on the card art's body
+edges, where its border *is* the card's.
+
+The bubble means words said: an emote goes without it, in `cc_story`. A
+character's emote arrives as a sentence with no sender; `splitEmote` takes the
+name off its start, so it gets the same card. What is
+not said aloud carries a tag after the name (Whisper, Out of character), and a
+whisper the effect card's tinted art too, so nobody answers it in the open.
 
 ## Open questions
 

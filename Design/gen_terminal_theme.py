@@ -132,44 +132,39 @@ def masked(src_rel, fill, border=None):
 
 
 def speech_bubble():
-    """The speech bubble sits flush on the card body's left, right and
-    bottom edges (see chatcard_speech), so on those sides it must BE the
-    card's border: the same bright outline, inner glow and 4px bottom
-    corners, and square top corners where it meets the card's sides
-    mid-height. Only its top edge and tail, which cross the card, get the
-    dim outline. Same 64x64 size, body from row 5 and tail as parchment's,
+    """The speech bubble sits beside the avatar and flush on the card
+    body's right and bottom edges (see chatcard_speech), so there it must BE
+    the card's border: the same bright outline and inner glow. Its left edge
+    with the tail and its top edge, which cross the card, get the dim
+    outline. Same 64x64 size, body from column 5 and tail as parchment's,
     so the framedef's slices still fit."""
     src = Image.open(REPO / "graphics/frames/cc_speak_area.png").convert("RGBA").getchannel("A")
     w, h = src.size
-    top = 5
+    left = 5
     big = Image.new("L", (w * SS, h * SS), 0)
     d = ImageDraw.Draw(big)
-    d.rounded_rectangle([0, top * SS, w * SS - 1, h * SS - 1], radius=RADIUS * SS, fill=255)
-    d.rectangle([0, top * SS, w * SS - 1, (top + RADIUS + 1) * SS], fill=255)
+    d.rounded_rectangle([left * SS, 0, w * SS - 1, h * SS - 1], radius=RADIUS * SS, fill=255)
+    # Square where its edges run into the card's border.
+    d.rectangle([(w - RADIUS - 1) * SS, 0, w * SS - 1, (RADIUS + 1) * SS], fill=255)
+    d.rectangle([left * SS, (h - RADIUS - 1) * SS, (left + RADIUS + 1) * SS, h * SS - 1], fill=255)
     body = big.resize((w, h), Image.LANCZOS)
-    tail = src.crop((0, 0, w, top + 1))
     mask = body.copy()
-    mask.paste(ImageChops.lighter(body.crop((0, 0, w, top + 1)), tail), (0, 0))
+    strip = (0, 0, left + 1, h)
+    mask.paste(ImageChops.lighter(body.crop(strip), src.crop(strip)), (0, 0))
 
     out = solid(mask.size, SPEAK_FILL, mask)
+    # The glow along the card's two edges only: eroded as if the body ran
+    # on above and to the left of the image.
+    run_on = Image.new("L", (w * 2, h * 2), 0)
+    ImageDraw.Draw(run_on).rounded_rectangle([0, 0, w * 2 - 1, h * 2 - 1], radius=RADIUS, fill=255)
+    for depth, alpha in ((1, 90), (2, 55), (3, 30)):
+        ring = ImageChops.subtract(erode(run_on, depth), erode(run_on, depth + 1)).crop((w, h, w * 2, h * 2))
+        ring = ImageChops.multiply(ring, body).point(lambda v, a=alpha: v * a // 255)
+        out.alpha_composite(solid(mask.size, BORDER, ring))
     edge = ImageChops.subtract(mask, erode(mask, 1))
-    # Rows down to the top edge are the divider and tail.
-    crossing = Image.new("L", mask.size, 0)
-    crossing.paste(255, (0, 0, w, top + 1))
-    out.alpha_composite(solid(mask.size, BORDER_DIM, ImageChops.multiply(edge, crossing)))
-    sides = ImageChops.invert(crossing)
-    out.alpha_composite(solid(mask.size, BORDER, ImageChops.multiply(edge, sides)))
-    # The card's inner glow, continued along the sides and bottom only.
-    # Eroded as if the body ran on above the image, so no ring forms along
-    # the top edge; the tail rows are then cut away.
-    sides_body = body.copy()
-    sides_body.paste(255, (0, 0, w, top + 1))
-    below_top = Image.new("L", mask.size, 0)
-    below_top.paste(255, (0, top + 1, w, h))
-    for k, strength in enumerate((0.28, 0.14, 0.07, 0.03), start=1):
-        ring = ImageChops.subtract(erode(sides_body, k), erode(sides_body, k + 1))
-        ring = ImageChops.multiply(ring, below_top)
-        out.alpha_composite(solid(mask.size, PHOSPHOR, scaled(ring, strength)))
+    card_edge = ImageChops.subtract(run_on, erode(run_on, 1)).crop((w, h, w * 2, h * 2))
+    out.alpha_composite(solid(mask.size, BORDER_DIM, edge))
+    out.alpha_composite(solid(mask.size, BORDER, ImageChops.multiply(card_edge, mask)))
     return out
 
 

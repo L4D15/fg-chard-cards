@@ -43,7 +43,7 @@
 	     the body's rounded corner. -->
 	<framedef name="cc_speak_area__terminal">
 		<bitmap file="graphics/themes/terminal/cc_speak_area.png" />
-		<offset>16,10,8,8</offset>
+		<offset>10,16,8,8</offset>
 	</framedef>
 	<!-- Card action button (Design/gen_card_button.py): 24x24, sliced 6px
 	     on each side, drawn by the cc_card_button template. -->

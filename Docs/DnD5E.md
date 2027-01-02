@@ -6,6 +6,9 @@ adapter is wired. Adapter script: `scripts/chatcards_5e.lua`
 
 ## What gets a card
 
+Screenshots of these cards next to the native chat are in the
+[README](../README.md#before-and-after).
+
 | In game | Card | Notes |
 | --- | --- | --- |
 | Attack roll | Attack card | Title "Melee/Ranged Attack", target + AC line, formula "1d20+7 vs 15", itemized modifiers, outcome (Hit / Miss / Critical Hit / Critical Miss) |
