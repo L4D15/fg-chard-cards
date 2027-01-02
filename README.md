@@ -6,6 +6,75 @@ their own card, in the spirit of modern VTT chat streams.
 
 > **Version 1.1.0.** Tested in 5E, Daggerheart, Mothership, Pathfinder 2E and Call of Cthulhu 7E campaigns, from the GM's side and a player's.
 
+## Before and after
+
+The same D&D 5E scene with the same dice, in Fantasy Grounds' own chat and
+with ChatCards. An attack round — who attacks whom, whether it hits, and what
+the damage did:
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/5e/attack-before.png" width="380" alt="An attack round in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/5e/attack-after.png" width="380" alt="An attack round as ChatCards cards"></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>More: spells, healing and effects, turns, conversation, tables</b></summary>
+
+**A spell, start to finish** — the spell's card with its save and damage to roll, who saved and who didn't, and what each target took.
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/5e/spells-before.png" width="380" alt="A spell in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/5e/spells-after.png" width="380" alt="A spell as ChatCards cards"></td>
+  </tr>
+</table>
+
+**Healing and effects** — what an effect does in plain words, who gets it, and when it ends.
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/5e/healing-before.png" width="380" alt="Healing and effects in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/5e/healing-after.png" width="380" alt="Healing and effects as ChatCards cards"></td>
+  </tr>
+</table>
+
+**Turns and checks** — whose turn it is, and each check by its name with its result.
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/5e/turns-before.png" width="380" alt="Turns and checks in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/5e/turns-after.png" width="380" alt="Turns and checks as ChatCards cards"></td>
+  </tr>
+</table>
+
+**Conversation** — one bubble for what a character says in a row, none for what they do; whispers and out-of-character talk are tagged.
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/5e/talk-before.png" width="380" alt="Conversation in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/5e/talk-after.png" width="380" alt="Conversation as ChatCards cards"></td>
+  </tr>
+</table>
+
+**Tables, loose dice and links** — a table's result on its own card, and a big handful of dice kept to one line (click the **+** to see them all).
+
+<table>
+  <tr><th>Without ChatCards</th><th>With ChatCards</th></tr>
+  <tr>
+    <td valign="top"><img src="Docs/images/5e/table-before.png" width="380" alt="Table roll, loose dice and a link in Fantasy Grounds' own chat"></td>
+    <td valign="top"><img src="Docs/images/5e/table-after.png" width="380" alt="Table roll, loose dice and a link as ChatCards cards"></td>
+  </tr>
+</table>
+
+</details>
+
 ## What you get
 
 - **Roll cards** — attacks, damage, healing, saves, ability and skill checks
@@ -30,10 +99,12 @@ their own card, in the spirit of modern VTT chat streams.
   drags onto a number field (a stat, a save, Health…) to set it; record
   links dropped into chat become shared link cards; dice, numbers and
   strings drop onto the card list as they did onto the chat window.
-- **Speech & story** — talk, emotes, OOC and whispers show as speech bubbles
-  with character portraits, and several in a row from the same speaker share
-  one; story text becomes narration cards. Character
-  names link to their sheets (respecting GM-only records).
+- **Speech & story** — talk, OOC and whispers show as speech bubbles beside
+  the character's portrait, emotes in italics without one, and several in a
+  row from the same speaker share a card. Whispers get their own colour and a tag (with the recipient, on the
+  sender's copy), and OOC a tag, so nobody answers them as said aloud; story
+  text becomes narration cards. Character names link to their sheets
+  (respecting GM-only records).
 - **System messages, readable** — turn and round changes, applied and expired
   effects, and "takes N damage" results are rewritten as plain sentences on
   compact banners instead of bracket-tag chatter. Table rolls show their
