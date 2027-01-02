@@ -4,7 +4,7 @@ A Fantasy Grounds Unity extension that replaces the chat log with a card-style
 message display — rolls, spells, speech and system messages each rendered as
 their own card, in the spirit of modern VTT chat streams.
 
-> **Version 1.1.0.** Tested in 5E, Daggerheart, Mothership and Pathfinder 2E campaigns, from the GM's side and a player's.
+> **Version 1.1.0.** Tested in 5E, Daggerheart, Mothership, Pathfinder 2E and Call of Cthulhu 7E campaigns, from the GM's side and a player's.
 
 ## What you get
 
@@ -40,8 +40,9 @@ their own card, in the spirit of modern VTT chat streams.
   drawn results right on the roll card, and `/help` (or `/commands`) lists
   every chat command — including ones other extensions add.
 - **Card themes** — the GM picks the cards' look under Options → ChatCards →
-  *Card theme*: Parchment, Dark, or Dark Terminal (a green-phosphor CRT,
-  down to the GM and "?" avatars), to match the campaign's Fantasy Grounds
+  *Card theme*: Parchment, Dark, Dark Terminal (a green-phosphor CRT,
+  down to the GM and "?" avatars) or Mythos (aged paper and green ink, for
+  Call of Cthulhu), to match the campaign's Fantasy Grounds
   theme. The whole table sees the same one, and cards already in the chat
   switch along.
 - **Room for the cards** — where a ruleset draws a slimmer chat frame
@@ -64,6 +65,7 @@ ChatCards is built on CoreRPG with per-system adapters:
 | [Daggerheart](Docs/Daggerheart.md) | Full: duality action/attack cards (Hope/Fear die tints, tags and crits), reaction, damage, heal and experience cards, effect origins, and ability cards with rollable action rows via a "send to chat" button added to the character sheet |
 | [Mothership](Docs/Mothership.md) | Full: see below. Works with the "Mothership en español" extension, in Spanish |
 | [Pathfinder 2E](Docs/Pathfinder2.md) | Full: Strike, check, save, skill-action, flat/recovery check, damage and heal cards with degrees of success; spell and activity cards with action rows and action icons; buttons for Strike damage, Dying and recovery checks; Hero Point rerolls from the card's menu |
+| [Call of Cthulhu 7E](Docs/CallOfCthulhu7E.md) | Full: skill, characteristic, Sanity, attack and damage cards with levels of success, bonus/penalty dice, a button to spend Luck, damage applied and insanity cards |
 | Other CoreRPG-based rulesets | Generic: speech, story, system and table cards, plus a generic card for every dice roll |
 
 ### Mothership

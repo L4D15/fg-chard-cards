@@ -1189,7 +1189,10 @@ function sendRollCard(rSource, rRoll, tExtra)
 		sLine1 = sLine1,
 		sLine2 = tExtra.sLine2 or "",
 		sMods = sMods,
-		sTotal = tostring(rRoll.nTotal or ActionsManager.total(rRoll)),
+		-- rRoll.nTotal is from before the result handler ran: an adapter whose
+		-- ruleset changes the dice there gives its own (Call of Cthulhu's
+		-- bonus and penalty dice).
+		sTotal = tostring(tExtra.nTotal or rRoll.nTotal or ActionsManager.total(rRoll)),
 		sOutcome = tExtra.sOutcome or "",
 		sIconAsset = tPortrait.sIconAsset,
 		sTokenAsset = tPortrait.sTokenAsset,
@@ -1213,7 +1216,11 @@ function sendRollCard(rSource, rRoll, tExtra)
 		tFields.sRollDesc = tExtra.sRollDesc or "";
 		tFields.sRollMod = tostring(tExtra.nRollMod or 0);
 		-- The dice the roll kept, when the card shows more than those.
-		if tExtra.sDice then
+		-- sRollDice from the adapter: "-" drags the result as a fixed
+		-- number, without dice.
+		if tExtra.sRollDice then
+			tFields.sRollDice = tExtra.sRollDice;
+		elseif tExtra.sDice then
 			tFields.sRollDice = encodeDiceResults(rRoll.aDice);
 		end
 	elseif (rRoll.sType or "") == "dice" then
